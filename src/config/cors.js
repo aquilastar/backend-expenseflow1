@@ -61,3 +61,8 @@ export const corsErrorHandler = (err, req, res, next) => {
 export const corsMiddleware = cors(getCorsOptions());
 
 export default corsMiddleware;
+
+/**this files represents who could talk to my backend ,
+ * because without proper controlling CORS your api could potentially
+ *  be called from websites you didnt intend to allow
+ * only the frontend is allowed */

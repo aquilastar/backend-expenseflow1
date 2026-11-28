@@ -85,7 +85,10 @@ const options = {
             category: { type: "string" },
             amount: { type: "number" },
             currentSpending: { type: "number" },
-            period: { type: "string", enum: ["monthly", "quarterly", "yearly"] },
+            period: {
+              type: "string",
+              enum: ["monthly", "quarterly", "yearly"],
+            },
             isActive: { type: "boolean" },
             companyId: { type: "string" },
           },
@@ -106,7 +109,10 @@ const options = {
             _id: { type: "string" },
             email: { type: "string", format: "email" },
             role: { type: "string" },
-            status: { type: "string", enum: ["pending", "accepted", "revoked"] },
+            status: {
+              type: "string",
+              enum: ["pending", "accepted", "revoked"],
+            },
             expiresAt: { type: "string", format: "date-time" },
           },
         },
