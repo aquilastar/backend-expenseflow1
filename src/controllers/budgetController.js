@@ -35,6 +35,7 @@ export const getBudgets = catchAsync(async (req, res) => {
   }
 
   const budgets = await Budget.findByCompany(req.user.companyId, activeOnly === "true");
+  await Budget.attachSpending(budgets);
 
   res.json({ success: true, budgets, count: budgets.length });
 });
@@ -48,6 +49,8 @@ export const getBudget = catchAsync(async (req, res, next) => {
   if (!req.user.canAccessCompany(budget.companyId)) {
     return next(new AppError("Access denied to this budget", 403));
   }
+
+  await Budget.attachSpending(budget);
 
   res.json({ success: true, budget });
 });
@@ -82,6 +85,9 @@ export const createBudget = catchAsync(async (req, res, next) => {
 
   console.log("✅ Budget created:", { id: budget._id, category: budget.category, amount: budget.amount });
 
+  // Includes expenses approved before the budget existed
+  await Budget.attachSpending(budget);
+
   res.status(201).json({ success: true, message: "Budget created successfully", budget });
 });
 
@@ -109,6 +115,7 @@ export const updateBudget = catchAsync(async (req, res, next) => {
   }
 
   await budget.save();
+  await Budget.attachSpending(budget);
   await checkAndSendBudgetAlerts(budget);
 
   if (Object.keys(changes).length > 0) {
@@ -140,6 +147,7 @@ export const getBudgetsByCategory = catchAsync(async (req, res) => {
   }
 
   const budgets = await Budget.findByCategory(req.user.companyId, category);
+  await Budget.attachSpending(budgets);
 
   res.json({ success: true, budgets, count: budgets.length });
 });
@@ -151,6 +159,7 @@ export const getBudgetSummary = catchAsync(async (req, res) => {
   }
 
   const budgets = await Budget.findByCompany(req.user.companyId, true);
+  await Budget.attachSpending(budgets);
 
   const totalBudget = budgets.reduce((sum, b) => sum + b.amount, 0);
   const totalSpending = budgets.reduce((sum, b) => sum + b.currentSpending, 0);

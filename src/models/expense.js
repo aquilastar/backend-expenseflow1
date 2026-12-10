@@ -1,10 +1,30 @@
 // backend/src/models/expense.js
 import mongoose from "mongoose";
 import { deleteReceiptFromCloudinary } from "../utils/cloudinary.js";
+import AppError from "../utils/AppError.js";
+
+export const MAX_RECEIPTS = 5;
+
+/**
+ * Expense status state machine. Every status change goes through
+ * expense.transitionTo() — never assign `expense.status` directly.
+ *
+ *   pending  → approved | rejected
+ *   approved → paid
+ *   rejected, paid → (final)
+ */
+export const EXPENSE_TRANSITIONS = {
+  pending: ["approved", "rejected"],
+  approved: ["paid"],
+  rejected: [],
+  paid: [],
+};
+
+const TRANSITION_VERBS = { approved: "approve", rejected: "reject", paid: "mark as paid" };
 
 // Helper function to validate receipts array length
 function arrayLimit(val) {
-  return val.length <= 5;
+  return val.length <= MAX_RECEIPTS;
 }
 
 const expenseSchema = new mongoose.Schema(
@@ -138,13 +158,18 @@ const expenseSchema = new mongoose.Schema(
     receipts: {
       type: [
         {
+          // Server-generated random UUID; the stored file is named after it
+          fileId: {
+            type: String,
+          },
+          // Original client filename — display metadata only, never a storage path
           fileName: {
             type: String,
             required: true,
           },
+          // Legacy (pre-private receipts) public URL. No longer written or returned.
           fileUrl: {
             type: String,
-            required: true,
           },
           fileType: {
             type: String,
@@ -155,6 +180,20 @@ const expenseSchema = new mongoose.Schema(
             type: String,
             required: true,
           },
+          // "authenticated" = private, needs a signed URL; "upload" = legacy public file
+          deliveryType: {
+            type: String,
+            enum: ["upload", "authenticated"],
+            default: "upload",
+          },
+          resourceType: {
+            type: String,
+            default: "image",
+          },
+          format: {
+            type: String,
+          },
+          // Legacy public thumbnail URL. No longer written or returned.
           thumbnailUrl: {
             type: String,
             default: null,
@@ -173,7 +212,7 @@ const expenseSchema = new mongoose.Schema(
           },
         },
       ],
-      validate: [arrayLimit, "{PATH} exceeds the limit of 5 receipts"],
+      validate: [arrayLimit, `{PATH} exceeds the limit of ${MAX_RECEIPTS} receipts`],
       default: [],
     },
 
@@ -185,10 +224,31 @@ const expenseSchema = new mongoose.Schema(
     approvedAt: {
       type: Date,
     },
+
+    paidBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+    },
+
+    paidAt: {
+      type: Date,
+    },
   },
   {
     timestamps: true,
-    toJSON: { virtuals: true },
+    toJSON: {
+      virtuals: true,
+      // Never expose storage locations: clients fetch receipts through the
+      // authenticated GET /api/expenses/:id/receipts/:receiptId endpoint.
+      transform: (doc, ret) => {
+        if (Array.isArray(ret.receipts)) {
+          ret.receipts = ret.receipts.map(
+            ({ fileUrl, thumbnailUrl, cloudinaryId, deliveryType, resourceType, format, ...rest }) => rest,
+          );
+        }
+        return ret;
+      },
+    },
     toObject: { virtuals: true },
   },
 );
@@ -201,6 +261,12 @@ expenseSchema.index({ companyId: 1, department: 1, category: 1 });
 expenseSchema.index({ userId: 1, date: -1 });
 expenseSchema.index({ companyId: 1, userId: 1, date: -1 });
 expenseSchema.index({ companyId: 1, status: 1 });
+// Receipt ids are unique across all expenses. Partial so expenses without
+// (new-style) receipts don't all collide on a missing key.
+expenseSchema.index(
+  { "receipts.fileId": 1 },
+  { unique: true, partialFilterExpression: { "receipts.fileId": { $exists: true } } },
+);
 
 // Virtual for total receipts count
 expenseSchema.virtual("receiptCount").get(function () {
@@ -209,7 +275,7 @@ expenseSchema.virtual("receiptCount").get(function () {
 
 // Virtual for checking if more receipts can be added
 expenseSchema.virtual("canAddReceipts").get(function () {
-  return this.receiptCount < 5;
+  return this.receiptCount < MAX_RECEIPTS;
 });
 
 // Static methods
@@ -340,21 +406,42 @@ expenseSchema.statics.getCategorySpending = async function (
 };
 
 // Instance methods
-expenseSchema.methods.approve = async function (approverId) {
-  this.status = "approved";
-  this.approvedBy = approverId;
-  this.approvedAt = new Date();
-  return this.save();
-};
 
-expenseSchema.methods.reject = async function () {
-  this.status = "rejected";
-  return this.save();
-};
+/**
+ * Move the expense to `nextStatus` on behalf of `actor` (the authenticated user).
+ * - 403 if the actor submitted the expense (no self-approval / self-payment)
+ * - 409 if the transition is not allowed from the current status
+ * - 409 if another request changed the status first (atomic conditional update)
+ * Resolves to the updated expense document.
+ */
+expenseSchema.methods.transitionTo = async function (nextStatus, actor) {
+  const ownerId = (this.userId?._id || this.userId).toString();
+  if (ownerId === actor._id.toString()) {
+    throw new AppError(`You cannot ${TRANSITION_VERBS[nextStatus] || "change"} your own expense`, 403);
+  }
 
-expenseSchema.methods.markAsPaid = async function () {
-  this.status = "paid";
-  return this.save();
+  const allowed = EXPENSE_TRANSITIONS[this.status] || [];
+  if (!allowed.includes(nextStatus)) {
+    throw new AppError(`Cannot change expense status from ${this.status} to ${nextStatus}`, 409);
+  }
+
+  const now = new Date();
+  const changes = { status: nextStatus };
+  if (nextStatus === "approved") Object.assign(changes, { approvedBy: actor._id, approvedAt: now });
+  if (nextStatus === "paid") Object.assign(changes, { paidBy: actor._id, paidAt: now });
+
+  // Only succeeds if nobody changed the status since this document was loaded
+  const updated = await this.constructor.findOneAndUpdate(
+    { _id: this._id, companyId: this.companyId, status: this.status },
+    { $set: changes },
+    { new: true },
+  );
+
+  if (!updated) {
+    throw new AppError("Expense status was changed by another request. Reload and try again.", 409);
+  }
+
+  return updated;
 };
 
 expenseSchema.methods.duplicate = async function (newDate = new Date()) {
@@ -365,6 +452,8 @@ expenseSchema.methods.duplicate = async function (newDate = new Date()) {
     status: "pending",
     approvedBy: undefined,
     approvedAt: undefined,
+    paidBy: undefined,
+    paidAt: undefined,
     createdAt: undefined,
     updatedAt: undefined,
     receipts: [],
@@ -373,152 +462,38 @@ expenseSchema.methods.duplicate = async function (newDate = new Date()) {
   return duplicatedExpense.save();
 };
 
-// Instance method: Add receipts
-expenseSchema.methods.addReceipts = async function (receiptsData) {
-  if (this.receipts.length + receiptsData.length > 5) {
-    throw new Error(
-      `Cannot add ${receiptsData.length} receipts. Maximum is 5, currently have ${this.receipts.length}`,
-    );
-  }
+/**
+ * Atomically append receipts. The filter only matches while the expense is still
+ * pending, in this company, and has room for all of them — so concurrent uploads
+ * can never push the array past MAX_RECEIPTS. Resolves to null when it doesn't fit.
+ */
+expenseSchema.statics.pushReceipts = function (expenseId, companyId, receipts) {
+  if (receipts.length === 0 || receipts.length > MAX_RECEIPTS) return Promise.resolve(null);
 
-  this.receipts.push(...receiptsData);
-  return await this.save();
+  return this.findOneAndUpdate(
+    {
+      _id: expenseId,
+      companyId,
+      status: "pending",
+      // array index MAX - n must not exist, i.e. current length <= MAX - n
+      [`receipts.${MAX_RECEIPTS - receipts.length}`]: mongoose.trusted({ $exists: false }),
+    },
+    { $push: { receipts: { $each: receipts } } },
+    { new: true, runValidators: true },
+  );
 };
 
-// Instance method: Remove receipt
-expenseSchema.methods.removeReceipt = async function (receiptId) {
-  const receiptIndex = this.receipts.findIndex(
-    (r) => r._id.toString() === receiptId.toString(),
+/**
+ * Atomically remove one receipt from a pending expense in this company.
+ * Resolves to the updated expense, or null if nothing matched.
+ */
+expenseSchema.statics.pullReceipt = function (expenseId, companyId, receiptId) {
+  return this.findOneAndUpdate(
+    { _id: expenseId, companyId, status: "pending", "receipts._id": receiptId },
+    { $pull: { receipts: { _id: receiptId } } },
+    { new: true },
   );
-
-  if (receiptIndex === -1) {
-    throw new Error("Receipt not found");
-  }
-
-  const receipt = this.receipts[receiptIndex];
-
-  this.receipts = this.receipts.filter(
-    (r) => r._id.toString() !== receiptId.toString(),
-  );
-
-  await this.save();
-
-  return receipt;
 };
-
-// Pre-save: track which fields changed so post-save hook knows whether to sync budget
-expenseSchema.pre("save", function (next) {
-  this._statusChanged = this.isModified("status");
-  this._amountChanged = this.isModified("amount");
-  this._categoryChanged = this.isModified("category");
-  next();
-});
-
-// Post-save: sync budget spending atomically when relevant fields change
-// ✅ FIX: mongoose.model("Budget") is wrapped in its own try/catch so if the
-//         Budget model hasn't been registered yet (e.g. during tests or early
-//         startup) the hook exits cleanly instead of throwing an unhandled error.
-expenseSchema.post("save", async function (doc) {
-  const shouldSync =
-    doc._statusChanged || doc._amountChanged || doc._categoryChanged;
-  if (!shouldSync) return;
-
-  try {
-    if (!["approved", "paid"].includes(doc.status)) return;
-
-    let Budget;
-    try {
-      Budget = mongoose.model("Budget");
-    } catch {
-      // Budget model not registered yet — skip sync safely
-      return;
-    }
-
-    const budget = await Budget.findOne({
-      companyId: doc.companyId,
-      category: doc.category,
-      isActive: true,
-      startDate: mongoose.trusted({ $lte: doc.date }),
-      $or: [{ endDate: mongoose.trusted({ $gte: doc.date }) }, { endDate: null }],
-    });
-
-    if (!budget) return;
-
-    const Expense = mongoose.model("Expense");
-    const spending = await Expense.getCategorySpending(
-      budget.companyId,
-      budget.category,
-      budget.startDate,
-      budget.endDate,
-    );
-
-    // Atomic update — avoids race conditions from concurrent expense saves
-    await Budget.updateOne(
-      { _id: budget._id },
-      {
-        $set: {
-          currentSpending: spending.totalAmount,
-          updatedAt: new Date(),
-        },
-      },
-    );
-
-    console.log(
-      `✅ Budget synced (atomic): ${budget.category} = ${spending.totalAmount}`,
-    );
-  } catch (error) {
-    console.error("Failed to sync budget spending:", error);
-    // Non-blocking — expense save already succeeded
-  }
-});
-
-// Post-deleteOne: sync budget when an approved/paid expense is removed
-// ✅ FIX: Same guarded mongoose.model("Budget") pattern as post-save above.
-expenseSchema.post("deleteOne", { document: true }, async function (doc) {
-  try {
-    if (!["approved", "paid"].includes(doc.status)) return;
-
-    let Budget;
-    try {
-      Budget = mongoose.model("Budget");
-    } catch {
-      // Budget model not registered yet — skip sync safely
-      return;
-    }
-
-    const budget = await Budget.findOne({
-      companyId: doc.companyId,
-      category: doc.category,
-      isActive: true,
-    });
-
-    if (!budget) return;
-
-    const Expense = mongoose.model("Expense");
-    const spending = await Expense.getCategorySpending(
-      budget.companyId,
-      budget.category,
-      budget.startDate,
-      budget.endDate,
-    );
-
-    await Budget.updateOne(
-      { _id: budget._id },
-      {
-        $set: {
-          currentSpending: spending.totalAmount,
-          updatedAt: new Date(),
-        },
-      },
-    );
-
-    console.log(
-      `✅ Budget synced on delete (atomic): ${budget.category} = ${spending.totalAmount}`,
-    );
-  } catch (error) {
-    console.error("Failed to sync budget on expense deletion:", error);
-  }
-});
 
 // Pre-deleteOne: clean up all receipts from Cloudinary before the document is removed
 // Must use { document: true, query: false } so `this` is the document instance.
@@ -528,7 +503,10 @@ expenseSchema.pre(
   async function (next) {
     try {
       for (const receipt of this.receipts) {
-        await deleteReceiptFromCloudinary(receipt.cloudinaryId);
+        await deleteReceiptFromCloudinary(receipt.cloudinaryId, {
+          type: receipt.deliveryType,
+          resourceType: receipt.resourceType,
+        });
       }
       next();
     } catch (error) {

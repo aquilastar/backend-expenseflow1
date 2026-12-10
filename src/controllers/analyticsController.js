@@ -163,6 +163,7 @@ export const getBudgetVsActual = catchAsync(async (req, res) => {
     Budget.findByCompany(req.user.companyId, true),
     Expense.findByCompany(req.user.companyId, { startDate, endDate }),
   ]);
+  await Budget.attachSpending(budgets); // fresh `status` per budget
 
   const categorySpending = expenses.reduce((acc, expense) => {
     acc[expense.category] = (acc[expense.category] || 0) + expense.amount;

@@ -80,6 +80,8 @@ const budgetSchema = new mongoose.Schema(
       maxLength: 500,
     },
 
+    // Not authoritative in the database: always filled in on read by
+    // Budget.attachSpending() (along with `status`). Kept so the API shape is unchanged.
     currentSpending: {
       type: Number,
       default: 0,
@@ -141,6 +143,61 @@ budgetSchema.statics.findByCompany = function (companyId, activeOnly = false) {
 
 budgetSchema.statics.findByCategory = function (companyId, category) {
   return this.find({ companyId, category, isActive: true });
+};
+
+/**
+ * Spending rule: only APPROVED and PAID expenses count toward a budget.
+ * Pending and rejected expenses never do.
+ */
+export const SPENDING_STATUSES = ["approved", "paid"];
+
+/**
+ * Compute spending on read. Fills `currentSpending` and `status` on the given
+ * budget document(s) from the source expenses — the stored values are never
+ * trusted. One aggregation per company; every $match is scoped by companyId.
+ * An expense counts when its category matches and startDate <= date <= endDate
+ * (no endDate = open-ended). Mutates and returns the input.
+ */
+budgetSchema.statics.attachSpending = async function (budgets) {
+  const list = (Array.isArray(budgets) ? budgets : [budgets]).filter(Boolean);
+  if (list.length === 0) return budgets;
+
+  const Expense = mongoose.model("Expense");
+  const byCompany = new Map();
+  for (const budget of list) {
+    const key = budget.companyId.toString();
+    if (!byCompany.has(key)) byCompany.set(key, []);
+    byCompany.get(key).push(budget);
+  }
+
+  for (const [companyId, companyBudgets] of byCompany) {
+    const facets = {};
+    for (const budget of companyBudgets) {
+      const date = { $gte: budget.startDate };
+      if (budget.endDate) date.$lte = budget.endDate;
+      facets[budget._id.toString()] = [
+        { $match: { category: budget.category, date } },
+        { $group: { _id: null, total: { $sum: "$amount" } } },
+      ];
+    }
+
+    const [totals] = await Expense.aggregate([
+      {
+        $match: {
+          companyId: new mongoose.Types.ObjectId(companyId),
+          status: { $in: SPENDING_STATUSES },
+        },
+      },
+      { $facet: facets },
+    ]);
+
+    for (const budget of companyBudgets) {
+      budget.currentSpending = totals[budget._id.toString()][0]?.total || 0;
+      budget.status = budget.calculatedStatus;
+    }
+  }
+
+  return budgets;
 };
 
 const Budget = mongoose.model("Budget", budgetSchema);
