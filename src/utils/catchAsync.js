@@ -4,7 +4,7 @@
  * Async error wrapper for Express route handlers.
  * Eliminates repetitive try/catch boilerplate by forwarding any
  * rejected promise to Express's next() error handler, where the
- * global error handler in server.js takes over.
+ * global error handler in src/app.js takes over.
  *
  * Usage:
  *   export const myHandler = catchAsync(async (req, res, next) => {
