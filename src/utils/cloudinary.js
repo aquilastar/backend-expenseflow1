@@ -21,32 +21,31 @@ if (!config.cloudinary.isConfigured) {
 }
 
 /**
- * Upload receipt/document to Cloudinary
+ * Upload receipt/document to Cloudinary as a PRIVATE asset.
+ * - Stored under a server-generated random id (never the client filename)
+ * - type "authenticated": no public URL works; access only via signed URLs
+ *   from getReceiptDownloadUrl()
  * @param {Buffer} buffer - File buffer from multer
- * @param {string} filename - Original filename
+ * @param {string} fileId - Server-generated unique id (crypto.randomUUID())
  * @param {string} companyId - Company ID for folder organization
  * @param {string} expenseId - Expense ID for folder organization
- * @returns {Promise<{url, publicId, format, size, resourceType, thumbnailUrl}>}
+ * @returns {Promise<{publicId, format, size, resourceType, deliveryType}>}
  */
 export const uploadReceiptToCloudinary = (
   buffer,
-  filename,
+  fileId,
   companyId,
   expenseId,
 ) => {
   return new Promise((resolve, reject) => {
     try {
-      // Sanitize filename for public_id
-      const sanitizedName = filename
-        .replace(/\.[^.]+$/, "") // Remove extension
-        .replace(/\s+/g, "-") // Replace spaces with hyphens
-        .toLowerCase();
-
       // Create upload stream
       const stream = cloudinary.uploader.upload_stream(
         {
           folder: `expenses/${companyId}/${expenseId}`,
-          public_id: sanitizedName,
+          public_id: fileId,
+          type: "authenticated",
+          overwrite: false,
           resource_type: "auto",
           transformation: [
             // Apply transformations for images
@@ -62,24 +61,12 @@ export const uploadReceiptToCloudinary = (
           if (error) {
             reject(error);
           } else {
-            // Generate thumbnail for images
-            const thumbnailUrl =
-              result.resource_type === "image"
-                ? cloudinary.url(result.public_id, {
-                    width: 200,
-                    height: 200,
-                    crop: "fill",
-                    gravity: "auto",
-                  })
-                : null;
-
             resolve({
-              url: result.secure_url,
               publicId: result.public_id,
               format: result.format,
               size: result.bytes,
               resourceType: result.resource_type,
-              thumbnailUrl,
+              deliveryType: "authenticated",
             });
           }
         },
@@ -93,14 +80,42 @@ export const uploadReceiptToCloudinary = (
   });
 };
 
+/** How long a receipt download link stays valid */
+export const RECEIPT_URL_TTL_SECONDS = 300;
+
+/**
+ * Short-lived signed download URL for a receipt (private or legacy public).
+ * @param {Object} receipt - Receipt subdocument
+ * @returns {{url: string, expiresAt: Date}}
+ */
+export const getReceiptDownloadUrl = (receipt) => {
+  const expiresAt = Math.floor(Date.now() / 1000) + RECEIPT_URL_TTL_SECONDS;
+  const format =
+    receipt.format || receipt.fileName.split(".").pop()?.toLowerCase() || "";
+
+  const url = cloudinary.utils.private_download_url(receipt.cloudinaryId, format, {
+    resource_type: receipt.resourceType || "image",
+    type: receipt.deliveryType || "upload",
+    expires_at: expiresAt,
+  });
+
+  return { url, expiresAt: new Date(expiresAt * 1000) };
+};
+
 /**
  * Delete receipt from Cloudinary
  * @param {string} publicId - Cloudinary public ID
+ * @param {Object} [options]
+ * @param {string} [options.type] - "authenticated" (new) or "upload" (legacy)
+ * @param {string} [options.resourceType] - Cloudinary resource type
  * @returns {Promise<{success: boolean, message: string}>}
  */
-export const deleteReceiptFromCloudinary = async (publicId) => {
+export const deleteReceiptFromCloudinary = async (publicId, options = {}) => {
   try {
-    const result = await cloudinary.uploader.destroy(publicId);
+    const result = await cloudinary.uploader.destroy(publicId, {
+      type: options.type || "upload",
+      resource_type: options.resourceType || "image",
+    });
 
     return {
       success: result.result === "ok",

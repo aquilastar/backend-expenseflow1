@@ -1,8 +1,13 @@
 // backend/src/controllers/expenseController.js
-import Expense from "../models/expense.js";
+import crypto from "crypto";
+import Expense, { MAX_RECEIPTS } from "../models/expense.js";
 import { auditLogger } from "../utils/auditLogger.js";
 import { sanitizeText } from "../utils/sanitize.js";
-import { uploadReceiptToCloudinary, deleteReceiptFromCloudinary } from "../utils/cloudinary.js";
+import {
+  uploadReceiptToCloudinary,
+  deleteReceiptFromCloudinary,
+  getReceiptDownloadUrl,
+} from "../utils/cloudinary.js";
 import { sendExpenseApprovedEmail, sendExpenseRejectedEmail } from "../utils/emailService.js";
 import catchAsync from "../utils/catchAsync.js";
 import AppError from "../utils/AppError.js";
@@ -197,6 +202,16 @@ export const getExpense = catchAsync(async (req, res, next) => {
   res.json({ success: true, expense });
 });
 
+// Approved / paid / rejected expenses are locked: only pending ones can be edited
+const assertEditable = (expense) => {
+  if (expense.status !== "pending") {
+    const label = expense.status.charAt(0).toUpperCase() + expense.status.slice(1);
+    throw new AppError(`${label} expenses cannot be modified`, 409);
+  }
+};
+
+const receiptAuditFields = (expense) => ({ totalReceipts: expense.receipts.length });
+
 // PUT /api/expenses/:id
 export const updateExpense = catchAsync(async (req, res, next) => {
   const expense = await Expense.findById(req.params.id);
@@ -207,8 +222,10 @@ export const updateExpense = catchAsync(async (req, res, next) => {
   const { amount, category, department, description, date, vendor, paymentMethod, receiptUrl, notes, status } = req.body;
 
   if (status !== undefined && status !== null) {
-    return next(new AppError("Status changes require approval/rejection endpoints", 403));
+    return next(new AppError("Status changes require the approve, reject or mark-paid endpoints", 403));
   }
+
+  assertEditable(expense);
 
   if (department && !validateDepartment(department)) {
     return next(new AppError(`Invalid department value. Allowed: ${getValidDepartments().join(", ")}`, 400));
@@ -232,13 +249,24 @@ export const updateExpense = catchAsync(async (req, res, next) => {
   if (receiptUrl !== undefined && receiptUrl !== expense.receiptUrl) { changes.receiptUrl = { from: expense.receiptUrl, to: receiptUrl }; expense.receiptUrl = receiptUrl; }
   if (notes !== undefined && notes !== expense.notes) { changes.notes = { from: expense.notes, to: sanitizeText(notes) }; expense.notes = sanitizeText(notes); }
 
-  await expense.save();
-
+  let updated = expense;
   if (Object.keys(changes).length > 0) {
+    await expense.validate();
+    const $set = Object.fromEntries(Object.keys(changes).map((field) => [field, expense[field]]));
+
+    // Atomic: only applies while the expense is still pending in this company,
+    // so an approval that lands between the read above and this write wins.
+    updated = await Expense.findOneAndUpdate(
+      { _id: expense._id, companyId: expense.companyId, status: "pending" },
+      { $set },
+      { new: true, runValidators: true },
+    );
+    if (!updated) return next(new AppError("Expense was approved or changed by another request", 409));
+
     await auditLogger.expenseUpdated(expense._id, req.user._id, changes, req.user.companyId);
   }
 
-  res.json({ success: true, message: "Expense updated successfully", expense });
+  res.json({ success: true, message: "Expense updated successfully", expense: updated });
 });
 
 // DELETE /api/expenses/:id
@@ -261,27 +289,27 @@ export const approveExpense = catchAsync(async (req, res, next) => {
   if (!expense) return next(new AppError("Expense not found", 404));
   if (!req.user.canAccessCompany(expense.companyId)) return next(new AppError("Access denied", 403));
 
-  await expense.approve(req.user._id);
+  const approved = await expense.transitionTo("approved", req.user);
 
   await auditLogger.expenseApproved(
-    expense._id,
+    approved._id,
     req.user._id,
-    { amount: expense.amount, category: expense.category, department: expense.department, description: expense.description },
+    { amount: approved.amount, category: approved.category, department: approved.department, description: approved.description },
     req.user.companyId
   );
 
   try {
-    await expense.populate("userId", "firstName lastName email");
+    await approved.populate("userId", "firstName lastName email");
     await sendExpenseApprovedEmail(
-      expense,
+      approved,
       { firstName: req.user.firstName, lastName: req.user.lastName, email: req.user.email },
-      expense.userId
+      approved.userId
     );
   } catch (emailError) {
     console.error("Email send failed (non-blocking):", emailError);
   }
 
-  res.json({ success: true, message: "Expense approved successfully", expense });
+  res.json({ success: true, message: "Expense approved successfully", expense: approved });
 });
 
 // POST /api/expenses/:id/reject
@@ -292,23 +320,42 @@ export const rejectExpense = catchAsync(async (req, res, next) => {
   if (!expense) return next(new AppError("Expense not found", 404));
   if (!req.user.canAccessCompany(expense.companyId)) return next(new AppError("Access denied", 403));
 
-  await expense.reject();
+  const rejected = await expense.transitionTo("rejected", req.user);
 
   await auditLogger.expenseRejected(
-    expense._id,
+    rejected._id,
     req.user._id,
-    { amount: expense.amount, category: expense.category, department: expense.department, description: expense.description },
+    { amount: rejected.amount, category: rejected.category, department: rejected.department, description: rejected.description },
     req.user.companyId
   );
 
   try {
-    await expense.populate("userId", "firstName lastName email");
-    await sendExpenseRejectedEmail(expense, expense.userId, reason);
+    await rejected.populate("userId", "firstName lastName email");
+    await sendExpenseRejectedEmail(rejected, rejected.userId, reason);
   } catch (emailError) {
     console.error("Email send failed (non-blocking):", emailError);
   }
 
-  res.json({ success: true, message: "Expense rejected successfully", expense });
+  res.json({ success: true, message: "Expense rejected successfully", expense: rejected });
+});
+
+// POST /api/expenses/:id/mark-paid
+export const markExpensePaid = catchAsync(async (req, res, next) => {
+  const expense = await Expense.findById(req.params.id);
+
+  if (!expense) return next(new AppError("Expense not found", 404));
+  if (!req.user.canAccessCompany(expense.companyId)) return next(new AppError("Access denied", 403));
+
+  const paid = await expense.transitionTo("paid", req.user);
+
+  await auditLogger.expenseUpdated(
+    paid._id,
+    req.user._id,
+    { status: { from: "approved", to: "paid" }, paidAt: paid.paidAt },
+    req.user.companyId
+  );
+
+  res.json({ success: true, message: "Expense marked as paid", expense: paid });
 });
 
 // POST /api/expenses/:id/receipts
@@ -318,13 +365,15 @@ export const uploadReceipts = catchAsync(async (req, res, next) => {
   if (!expense) return next(new AppError("Expense not found", 404));
   if (!req.user.canAccessCompany(expense.companyId)) return next(new AppError("Not authorized to upload receipts for this expense", 403));
 
+  assertEditable(expense);
+
   if (!req.files || req.files.length === 0) return next(new AppError("No files uploaded", 400));
 
-  const totalReceipts = expense.receipts.length + req.files.length;
-  if (totalReceipts > 5) {
+  // Early check only (saves pointless uploads); the real limit is enforced atomically below
+  if (expense.receipts.length + req.files.length > MAX_RECEIPTS) {
     return next(new AppError(
-      `Total receipts would exceed limit of 5. Current: ${expense.receipts.length}, Uploading: ${req.files.length}`,
-      400
+      `Total receipts would exceed limit of ${MAX_RECEIPTS}. Current: ${expense.receipts.length}, Uploading: ${req.files.length}`,
+      409
     ));
   }
 
@@ -332,15 +381,19 @@ export const uploadReceipts = catchAsync(async (req, res, next) => {
   const uploadErrors = [];
 
   for (const file of req.files) {
+    // Server-generated, unguessable id; the client filename is metadata only
+    const fileId = crypto.randomUUID();
     try {
-      const uploadResult = await uploadReceiptToCloudinary(file.buffer, file.originalname, expense.companyId, expense._id);
+      const uploadResult = await uploadReceiptToCloudinary(file.buffer, fileId, expense.companyId, expense._id);
 
       uploadedReceipts.push({
+        fileId,
         fileName: file.originalname,
-        fileUrl: uploadResult.url,
         fileType: file.mimetype.startsWith("image/") ? "image" : "pdf",
         cloudinaryId: uploadResult.publicId,
-        thumbnailUrl: uploadResult.thumbnailUrl,
+        deliveryType: uploadResult.deliveryType,
+        resourceType: uploadResult.resourceType,
+        format: uploadResult.format,
         size: file.size,
         uploadedBy: req.user._id,
       });
@@ -353,23 +406,47 @@ export const uploadReceipts = catchAsync(async (req, res, next) => {
     return res.status(500).json({ success: false, error: "Failed to upload receipts", details: uploadErrors });
   }
 
-  await expense.addReceipts(uploadedReceipts);
-  const updatedExpense = await Expense.findById(expense._id);
+  // Roll back stored files if the database write doesn't happen
+  const discardUploads = () =>
+    Promise.all(
+      uploadedReceipts.map((r) =>
+        deleteReceiptFromCloudinary(r.cloudinaryId, { type: r.deliveryType, resourceType: r.resourceType })
+      )
+    );
+
+  let updatedExpense;
+  try {
+    updatedExpense = await Expense.pushReceipts(expense._id, expense.companyId, uploadedReceipts);
+  } catch (error) {
+    await discardUploads();
+    throw error;
+  }
+
+  if (!updatedExpense) {
+    await discardUploads();
+    return next(new AppError(
+      `Receipt limit of ${MAX_RECEIPTS} reached, or the expense is no longer pending`,
+      409
+    ));
+  }
 
   await auditLogger.expenseUpdated(
     expense._id,
     req.user._id,
-    { receiptsAdded: uploadedReceipts.length, totalReceipts: updatedExpense.receipts.length },
+    { receiptsAdded: uploadedReceipts.length, ...receiptAuditFields(updatedExpense) },
     req.user.companyId
   );
+
+  const added = new Set(uploadedReceipts.map((r) => r.fileId));
+  const expenseJson = updatedExpense.toJSON();
 
   res.status(200).json({
     success: true,
     message: `${uploadedReceipts.length} receipt(s) uploaded successfully`,
-    receipts: uploadedReceipts,
-    expense: updatedExpense,
+    receipts: expenseJson.receipts.filter((r) => added.has(r.fileId)),
+    expense: expenseJson,
     totalReceipts: updatedExpense.receipts.length,
-    remainingSlots: 5 - updatedExpense.receipts.length,
+    remainingSlots: MAX_RECEIPTS - updatedExpense.receipts.length,
     errors: uploadErrors.length > 0 ? uploadErrors : undefined,
   });
 });
@@ -381,14 +458,21 @@ export const deleteReceipt = catchAsync(async (req, res, next) => {
   if (!expense) return next(new AppError("Expense not found", 404));
   if (!req.user.canAccessCompany(expense.companyId)) return next(new AppError("Not authorized to delete receipts for this expense", 403));
 
+  assertEditable(expense);
+
   const receipt = expense.receipts.find((r) => r._id.toString() === req.params.receiptId);
 
   if (!receipt) return next(new AppError("Receipt not found", 404));
 
-  await deleteReceiptFromCloudinary(receipt.cloudinaryId);
-  await expense.removeReceipt(req.params.receiptId);
+  // Database first, then storage: a failed storage delete leaves an orphan file,
+  // never a receipt entry pointing at a deleted file.
+  const updatedExpense = await Expense.pullReceipt(expense._id, expense.companyId, receipt._id);
+  if (!updatedExpense) return next(new AppError("Receipt was already removed or the expense is no longer pending", 409));
 
-  const updatedExpense = await Expense.findById(expense._id);
+  await deleteReceiptFromCloudinary(receipt.cloudinaryId, {
+    type: receipt.deliveryType,
+    resourceType: receipt.resourceType,
+  });
 
   await auditLogger.expenseUpdated(
     expense._id,
@@ -402,20 +486,26 @@ export const deleteReceipt = catchAsync(async (req, res, next) => {
     message: "Receipt deleted successfully",
     expense: updatedExpense,
     totalReceipts: updatedExpense.receipts.length,
-    remainingSlots: 5 - updatedExpense.receipts.length,
+    remainingSlots: MAX_RECEIPTS - updatedExpense.receipts.length,
   });
 });
 
-// GET /api/expenses/:id/receipts/:receiptId
+// GET /api/expenses/:id/receipts/:receiptId  (receiptId = receipt _id or fileId)
 export const getReceipt = catchAsync(async (req, res, next) => {
   const expense = await Expense.findById(req.params.id);
 
   if (!expense) return next(new AppError("Expense not found", 404));
   if (!req.user.canAccessCompany(expense.companyId)) return next(new AppError("Not authorized to view receipts for this expense", 403));
 
-  const receipt = expense.receipts.find((r) => r._id.toString() === req.params.receiptId);
+  const receipt = expense.receipts.find(
+    (r) => r._id.toString() === req.params.receiptId || r.fileId === req.params.receiptId
+  );
 
   if (!receipt) return next(new AppError("Receipt not found", 404));
 
-  res.status(200).json({ success: true, url: receipt.fileUrl, receipt });
+  // Short-lived signed link; the file itself is never publicly reachable
+  const { url, expiresAt } = getReceiptDownloadUrl(receipt);
+  const safeReceipt = expense.toJSON().receipts.find((r) => String(r._id) === String(receipt._id));
+
+  res.status(200).json({ success: true, url, expiresAt, receipt: safeReceipt });
 });

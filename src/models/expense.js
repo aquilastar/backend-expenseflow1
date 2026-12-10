@@ -20,7 +20,11 @@ export const EXPENSE_TRANSITIONS = {
   paid: [],
 };
 
-const TRANSITION_VERBS = { approved: "approve", rejected: "reject", paid: "mark as paid" };
+const SELF_ACTION_MESSAGES = {
+  approved: "You cannot approve your own expense",
+  rejected: "You cannot reject your own expense",
+  paid: "You cannot mark your own expense as paid",
+};
 
 // Helper function to validate receipts array length
 function arrayLimit(val) {
@@ -417,7 +421,7 @@ expenseSchema.statics.getCategorySpending = async function (
 expenseSchema.methods.transitionTo = async function (nextStatus, actor) {
   const ownerId = (this.userId?._id || this.userId).toString();
   if (ownerId === actor._id.toString()) {
-    throw new AppError(`You cannot ${TRANSITION_VERBS[nextStatus] || "change"} your own expense`, 403);
+    throw new AppError(SELF_ACTION_MESSAGES[nextStatus] || "You cannot change your own expense", 403);
   }
 
   const allowed = EXPENSE_TRANSITIONS[this.status] || [];

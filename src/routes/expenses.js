@@ -16,6 +16,7 @@ import {
   deleteExpense,
   approveExpense,
   rejectExpense,
+  markExpensePaid,
   uploadReceipts,
   deleteReceipt,
   getReceipt,
@@ -382,6 +383,33 @@ router.post("/:id/approve", protect, requirePermission(PERMISSIONS.EDIT_EXPENSES
  *         description: Internal server error
  */
 router.post("/:id/reject", protect, requirePermission(PERMISSIONS.EDIT_EXPENSES), rejectExpense);
+
+/**
+ * @swagger
+ * /api/expenses/{id}/mark-paid:
+ *   post:
+ *     summary: Mark an approved expense as paid (admin only)
+ *     tags: [Expenses]
+ *     security:
+ *       - BearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema: { type: string }
+ *     responses:
+ *       200:
+ *         description: Expense marked as paid
+ *       401:
+ *         description: Not authenticated
+ *       403:
+ *         description: Not an admin, other company, or own expense
+ *       404:
+ *         description: Expense not found
+ *       409:
+ *         description: Expense is not approved
+ */
+router.post("/:id/mark-paid", protect, requirePermission(PERMISSIONS.MARK_EXPENSES_PAID), markExpensePaid);
 
 /**
  * @swagger

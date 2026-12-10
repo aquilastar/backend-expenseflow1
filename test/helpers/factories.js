@@ -40,6 +40,15 @@ export const createCompanyWithAdmin = async (name = "Company") => {
   return { admin, company };
 };
 
+/** A manager who belongs to `company` (submits expenses the admin can approve). */
+export const createMember = (company, overrides = {}) =>
+  createUser({
+    globalRole: "manager",
+    companyId: company._id,
+    joinedCompanyAt: new Date(),
+    ...overrides,
+  });
+
 export const daysAgo = (n) => new Date(Date.now() - n * 24 * 60 * 60 * 1000);
 
 export const createBudget = (company, user, overrides = {}) =>

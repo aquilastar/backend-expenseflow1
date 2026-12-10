@@ -12,6 +12,7 @@ export const PERMISSIONS = {
   INVITE_MANAGERS: "invite_managers",
   REMOVE_MANAGERS: "remove_managers",
   SET_COMPANY_SETTINGS: "set_company_settings",
+  MARK_EXPENSES_PAID: "mark_expenses_paid",
 
   // Shared permissions (both admin and manager)
   VIEW_BUDGETS: "view_budgets",
@@ -32,6 +33,7 @@ const ROLE_PERMISSIONS = {
     PERMISSIONS.INVITE_MANAGERS,
     PERMISSIONS.REMOVE_MANAGERS,
     PERMISSIONS.SET_COMPANY_SETTINGS,
+    PERMISSIONS.MARK_EXPENSES_PAID,
     PERMISSIONS.SET_BUDGETS,
     PERMISSIONS.VIEW_BUDGETS,
     PERMISSIONS.VIEW_ALL_EXPENSES,
