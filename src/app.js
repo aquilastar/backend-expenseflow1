@@ -11,6 +11,7 @@ import swaggerSpec from "./config/swagger.js";
 import config from "./config/env.js";
 import corsMiddleware from "./config/cors.js";
 import { apiLimiter } from "./middleware/rateLimiter.js";
+import errorHandler from "./middleware/errorHandler.js";
 
 // Route imports
 import authRoutes from "./routes/auth.js";
@@ -22,6 +23,12 @@ import invitationRoutes from "./routes/invitations.js";
 import auditLogRoutes from "./routes/auditLogs.js";
 
 const app = express();
+
+// Proxy trust: off by default so X-Forwarded-For can't spoof req.ip (and bypass
+// rate limits). Set TRUST_PROXY to the number of proxies in front of the app,
+// e.g. TRUST_PROXY=1 behind a single load balancer (Render, Heroku, Nginx).
+app.set("trust proxy", config.server.trustProxy);
+
 mongoose.set("strictQuery", false);
 mongoose.set("sanitizeFilter", true);
 process.env.SUPPRESS_NO_CONFIG_WARNING = "true";
@@ -101,31 +108,7 @@ app.use((req, res) => {
   });
 });
 
-// ✅ Global error handler — distinguishes operational vs unexpected errors
-app.use((err, req, res, next) => {
-  // Log all errors server-side
-  console.error("Server error:", err);
-
-  // Operational errors: known, intentional (thrown via AppError)
-  if (err.isOperational) {
-    return res.status(err.statusCode).json({
-      success: false,
-      status: err.status,
-      error: err.message,
-      ...(config.server.isDevelopment && { stack: err.stack }),
-    });
-  }
-
-  // Unexpected / programmer errors: don't leak details to client
-  res.status(500).json({
-    success: false,
-    status: "error",
-    error: "Internal server error",
-    ...(config.server.isDevelopment && {
-      details: err.message,
-      stack: err.stack,
-    }),
-  });
-});
+// ✅ Global error handler — maps known error types to 4xx, everything else to 500
+app.use(errorHandler);
 
 export default app;

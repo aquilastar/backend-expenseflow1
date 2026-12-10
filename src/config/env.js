@@ -18,6 +18,13 @@ const config = {
     isProduction: process.env.NODE_ENV === "production",
     isDevelopment: process.env.NODE_ENV === "development",
     isTest: process.env.NODE_ENV === "test",
+    // Number of trusted proxy hops ("true" = 1); anything else = don't trust
+    trustProxy:
+      process.env.TRUST_PROXY === "true"
+        ? 1
+        : parseInt(process.env.TRUST_PROXY) > 0
+          ? parseInt(process.env.TRUST_PROXY)
+          : false,
   },
 
   // Database configuration

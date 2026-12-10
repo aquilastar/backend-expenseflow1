@@ -37,6 +37,7 @@ const OPTIONAL = [
   { key: "SMTP_FROM_NAME", hint: "e.g. ExpenseFlow" },
   { key: "SMTP_FROM_EMAIL", hint: "e.g. noreply@yourdomain.com" },
   { key: "APP_NAME", hint: "e.g. ExpenseFlow" },
+  { key: "TRUST_PROXY", hint: "Proxy hops in front of the app, e.g. 1 (default: none)" },
 ];
 
 const SENSITIVE = [

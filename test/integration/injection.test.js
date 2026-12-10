@@ -4,8 +4,8 @@
  * `sanitizeFilter` rejects operator objects that reach a query).
  *
  * Security properties are asserted strictly (no token, no account, no leak).
- * Where the API currently answers a stripped payload with a 500 instead of a
- * 400, that is recorded with `it.failing` — see the report, not fixed here.
+ * Login still answers a stripped payload with a 500 instead of a 400 (the
+ * controller calls `email.toLowerCase()` on `{}`); recorded with `it.failing`.
  */
 import { describe, it, expect, beforeEach } from "@jest/globals";
 import request from "supertest";
@@ -99,8 +99,8 @@ describe("NoSQL injection", () => {
       expect((await Invitation.findOne({ email: victim })).status).toBe("pending");
     });
 
-    // Known issue: `invitationToken` arrives as `{}` → CastError → 500.
-    it.failing("answers the stripped token with 400 rather than 500", async () => {
+    // The stripped token arrives as `{}` → CastError → mapped to 400 by the error handler
+    it("answers the stripped token with 400", async () => {
       const res = await request(app).post("/api/auth/register").send({
         email: victim,
         password: "Attacker123",
@@ -128,8 +128,10 @@ describe("NoSQL injection", () => {
         .get("/api/expenses?status[$ne]=approved")
         .set(authHeader(a.admin));
 
+      // `$ne` is stripped to `{}`, which fails to cast → 400, never a filtered result
+      expect(res.status).toBe(400);
       expect(JSON.stringify(res.body)).not.toContain("Beta expense");
-      expect(res.status).not.toBe(200);
+      expect(res.body.expenses).toBeUndefined();
     });
 
     it("does not leak other tenants' audit logs through ?companyId[$ne]=", async () => {
