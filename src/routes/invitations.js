@@ -2,6 +2,7 @@
 import express from "express";
 import protect from "../middleware/authMiddleware.js";
 import { requireAdmin } from "../utils/roles.js";
+import { strictLimiter } from "../middleware/rateLimiter.js";
 import {
   sendInvitation,
   getInvitations,
@@ -119,7 +120,9 @@ router.get("/verify/:token", verifyInvitation);
  *       500:
  *         description: Internal server error
  */
-router.post("/resend/:id", protect, requireAdmin, resendInvitation);
+// strictLimiter: 10 requests/minute per user (on top of the 1-per-minute
+// cooldown per invitation enforced in the controller)
+router.post("/resend/:id", protect, requireAdmin, strictLimiter, resendInvitation);
 
 /**
  * @swagger

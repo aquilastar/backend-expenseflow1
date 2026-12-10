@@ -80,7 +80,7 @@ describe("NoSQL injection", () => {
         email: victim,
         companyId: b.company._id,
         invitedBy: b.admin._id,
-        token: Invitation.generateToken(),
+        tokenHash: Invitation.newToken().tokenHash,
       });
     });
 

@@ -88,6 +88,13 @@ const protect = async (req, res, next) => {
       return res.status(401).json(createErrorResponse("USER_NOT_FOUND")); // Same response as invalid token to prevent enumeration
     }
 
+    // Revoked by a password change/reset: token was issued for an older version.
+    // Tokens issued before tokenVersion existed carry no `tv` and count as 0.
+    if ((decoded.tv ?? 0) !== (user.tokenVersion ?? 0)) {
+      if (DEBUG) console.log("❌ Token revoked (password changed)");
+      return res.status(401).json(createErrorResponse("EXPIRED_TOKEN"));
+    }
+
     if (DEBUG) {
       console.log("✅ User found:", {
         id: user._id,

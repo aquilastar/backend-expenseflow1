@@ -2,12 +2,12 @@
  * Test setup file - runs before every test file (jest setupFilesAfterEnv)
  *
  * - Sets test env vars BEFORE the test file imports src/ (config is read at import time)
- * - Starts an in-memory MongoDB per test file; never touches a real database
+ * - Starts an in-memory MongoDB replica set per test file; never touches a real database
  * - Clears all collections after each test so tests stay independent
  */
 import { jest, beforeAll, afterAll, afterEach } from "@jest/globals";
 import mongoose from "mongoose";
-import { MongoMemoryServer } from "mongodb-memory-server";
+import { MongoMemoryReplSet } from "mongodb-memory-server";
 
 // Set test environment
 process.env.NODE_ENV = "test";
@@ -25,7 +25,8 @@ if (process.env.DEBUG !== "true") {
 let mongoServer;
 
 beforeAll(async () => {
-  mongoServer = await MongoMemoryServer.create();
+  // Single-node replica set: supports transactions, like Atlas in production
+  mongoServer = await MongoMemoryReplSet.create({ replSet: { count: 1, storageEngine: "wiredTiger" } });
   await mongoose.connect(mongoServer.getUri());
 }, 60000);
 

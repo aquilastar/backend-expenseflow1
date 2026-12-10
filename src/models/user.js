@@ -1,5 +1,6 @@
 // backend/src/models/user.js
 import mongoose from "mongoose";
+import bcrypt from "bcrypt";
 
 const userSchema = new mongoose.Schema(
   {
@@ -56,6 +57,18 @@ const userSchema = new mongoose.Schema(
     isActive: {
       type: Boolean,
       default: true,
+    },
+
+    // Bumped on every password change/reset. JWTs carry the version they were
+    // issued with (`tv`); protect() rejects any token with an older version.
+    tokenVersion: {
+      type: Number,
+      default: 0,
+    },
+
+    passwordChangedAt: {
+      type: Date,
+      default: null,
     },
 
     // Future-proof fields for a 4 user role system
@@ -156,6 +169,18 @@ userSchema.methods.removeFromCompany = async function () {
   this.companyId = null;
   this.joinedCompanyAt = null;
 
+  return this.save();
+};
+
+/**
+ * Every password change or reset goes through here: hashes the new password
+ * and bumps tokenVersion, which revokes all JWTs issued before this moment.
+ * Saves the user. Resolves to the user.
+ */
+userSchema.methods.setPassword = async function (newPassword) {
+  this.password = await bcrypt.hash(newPassword, 12);
+  this.tokenVersion = (this.tokenVersion || 0) + 1;
+  this.passwordChangedAt = new Date();
   return this.save();
 };
 

@@ -1,6 +1,5 @@
 // backend/src/controllers/authController.js
 import bcrypt from "bcrypt";
-import mongoose from "mongoose";
 import jwt from "jsonwebtoken";
 import User from "../models/user.js";
 import Company from "../models/company.js";
@@ -10,8 +9,11 @@ import config from "../config/env.js";
 import catchAsync from "../utils/catchAsync.js";
 import AppError from "../utils/AppError.js";
 
-const generateToken = (userId) =>
-  jwt.sign({ userId }, config.jwt.secret, { expiresIn: config.jwt.expiresIn });
+// `tv` = the user's tokenVersion; bumping it (password change/reset) revokes the token
+const generateToken = (user) =>
+  jwt.sign({ userId: user._id, tv: user.tokenVersion || 0 }, config.jwt.secret, {
+    expiresIn: config.jwt.expiresIn,
+  });
 
 const validatePassword = (password) => {
   if (!password || typeof password !== "string") return "Password is required";
@@ -42,11 +44,12 @@ export const register = catchAsync(async (req, res, next) => {
   if (registerAsAdmin) role = "admin";
 
   if (invitationToken) {
-    invitation = await Invitation.findOne({
-      token: invitationToken,
-      status: "pending",
-      expiresAt: mongoose.trusted({ $gt: new Date() }),
-    });
+    if (typeof invitationToken !== "string") {
+      return next(new AppError("Invalid or expired invitation", 400));
+    }
+
+    // Looked up by hash; raw tokens are never stored
+    invitation = await Invitation.findActiveByToken(invitationToken);
 
     if (!invitation) return next(new AppError("Invalid or expired invitation", 400));
 
@@ -85,7 +88,7 @@ export const register = catchAsync(async (req, res, next) => {
     companyId
   );
 
-  const token = generateToken(user._id);
+  const token = generateToken(user);
 
   console.log("✅ User registered:", { email: user.email, role: user.globalRole, companyId: user.companyId });
 
@@ -114,7 +117,7 @@ export const login = catchAsync(async (req, res, next) => {
 
   await auditLogger.login(user._id, user.companyId, req.ip, req.get("user-agent"));
 
-  const token = generateToken(user._id);
+  const token = generateToken(user);
 
   console.log("✅ Login successful:", user.email);
 
@@ -162,7 +165,7 @@ export const updateProfile = catchAsync(async (req, res, next) => {
 export const changePassword = catchAsync(async (req, res, next) => {
   const { currentPassword, newPassword } = req.body;
 
-  if (!currentPassword || !newPassword) {
+  if (typeof currentPassword !== "string" || !currentPassword || !newPassword) {
     return next(new AppError("Current password and new password are required", 400));
   }
 
@@ -175,9 +178,8 @@ export const changePassword = catchAsync(async (req, res, next) => {
   const isPasswordValid = await bcrypt.compare(currentPassword, user.password);
   if (!isPasswordValid) return next(new AppError("Current password is incorrect", 401));
 
-  const hashedPassword = await bcrypt.hash(newPassword, 12);
-  user.password = hashedPassword;
-  await user.save();
+  // Revokes every existing token, including the one used for this request
+  await user.setPassword(newPassword);
 
   await auditLogger.userUpdated(
     user._id,
@@ -186,5 +188,40 @@ export const changePassword = catchAsync(async (req, res, next) => {
     user.companyId
   );
 
-  res.json({ success: true, message: "Password updated successfully" });
+  // Fresh token so this client stays signed in; all other sessions must log in again
+  res.json({
+    success: true,
+    message: "Password updated successfully. Other sessions have been signed out.",
+    token: generateToken(user),
+  });
+});
+
+// PUT /api/auth/users/:userId/password  (admin resets a member's password)
+export const adminResetPassword = catchAsync(async (req, res, next) => {
+  const { newPassword } = req.body;
+
+  const passwordError = validatePassword(newPassword);
+  if (passwordError) return next(new AppError(passwordError, 400));
+
+  if (req.params.userId === req.user._id.toString()) {
+    return next(new AppError("Use PUT /api/auth/password to change your own password", 400));
+  }
+
+  const target = await User.findById(req.params.userId);
+  if (!target) return next(new AppError("User not found", 404));
+  if (!req.user.canManageCompany(target.companyId)) {
+    return next(new AppError("You can only reset passwords for members of your own company", 403));
+  }
+
+  // Revokes all of the target's tokens; they must log in with the new password
+  await target.setPassword(newPassword);
+
+  await auditLogger.userUpdated(
+    target._id,
+    req.user._id,
+    { action: "password_reset_by_admin", timestamp: new Date().toISOString() },
+    req.user.companyId
+  );
+
+  res.json({ success: true, message: "Password reset. The user's existing sessions have been signed out." });
 });

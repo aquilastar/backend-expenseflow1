@@ -2,6 +2,13 @@
 import mongoose from "mongoose";
 import crypto from "crypto";
 
+export const INVITATION_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
+export const RESEND_COOLDOWN_MS = 60 * 1000; // at most one resend per minute per invitation
+
+/** SHA-256 of a raw token. Tokens are 256-bit random, so no salt is needed. */
+export const hashInvitationToken = (token) =>
+  crypto.createHash("sha256").update(String(token)).digest("hex");
+
 const invitationSchema = new mongoose.Schema(
   {
     email: {
@@ -28,7 +35,9 @@ const invitationSchema = new mongoose.Schema(
       required: true,
     },
 
-    token: {
+    // Only the hash is stored. The raw token exists in memory just long enough
+    // to be emailed / returned to the inviting admin, and is never logged.
+    tokenHash: {
       type: String,
       required: true,
     },
@@ -42,7 +51,17 @@ const invitationSchema = new mongoose.Schema(
     expiresAt: {
       type: Date,
       required: true,
-      default: () => new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+      default: () => new Date(Date.now() + INVITATION_TTL_MS),
+    },
+
+    lastSentAt: {
+      type: Date,
+      default: null,
+    },
+
+    resendCount: {
+      type: Number,
+      default: 0,
     },
 
     message: {
@@ -61,14 +80,25 @@ const invitationSchema = new mongoose.Schema(
   },
   {
     timestamps: true,
-    toJSON: { virtuals: true },
+    toJSON: {
+      virtuals: true,
+      transform: (doc, ret) => {
+        delete ret.tokenHash;
+        return ret;
+      },
+    },
     toObject: { virtuals: true },
   },
 );
 
 // Indexes
 invitationSchema.index({ email: 1, companyId: 1, status: 1 });
-invitationSchema.index({ token: 1 }, { unique: true });
+invitationSchema.index({ tokenHash: 1 }, { unique: true });
+// One pending invitation per email per company (stops duplicate invitations)
+invitationSchema.index(
+  { email: 1, companyId: 1 },
+  { unique: true, partialFilterExpression: { status: "pending" } },
+);
 
 // Virtuals
 invitationSchema.virtual("isActive").get(function () {
@@ -84,12 +114,28 @@ invitationSchema.statics.generateToken = function () {
   return crypto.randomBytes(32).toString("hex");
 };
 
+/** A fresh raw token, its hash, and a new expiry. Nothing is saved. */
+invitationSchema.statics.newToken = function () {
+  const token = this.generateToken();
+  return {
+    token,
+    tokenHash: hashInvitationToken(token),
+    expiresAt: new Date(Date.now() + INVITATION_TTL_MS),
+  };
+};
+
+/** Pending, unexpired invitation for a RAW token (compared by hash). */
 invitationSchema.statics.findActiveByToken = function (token) {
   return this.findOne({
-    token,
+    tokenHash: hashInvitationToken(token),
     status: "pending",
     expiresAt: mongoose.trusted({ $gt: new Date() }),
   });
+};
+
+invitationSchema.statics.linkFor = function (token) {
+  const baseUrl = process.env.FRONTEND_URL || "http://localhost:3000";
+  return `${baseUrl}/register?token=${token}`;
 };
 
 invitationSchema.statics.findByCompany = function (companyId) {
@@ -116,26 +162,6 @@ invitationSchema.methods.revoke = async function () {
   this.status = "revoked";
   return this.save();
 };
-
-invitationSchema.methods.regenerateToken = async function () {
-  this.token = invitationSchema.statics.generateToken();
-  this.expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
-  this.status = "pending";
-  return this.save();
-};
-
-invitationSchema.methods.getInvitationLink = function () {
-  const baseUrl = process.env.FRONTEND_URL || "http://localhost:3000";
-  return `${baseUrl}/register?token=${this.token}`;
-};
-
-// Middleware
-invitationSchema.pre("save", function (next) {
-  if (!this.token) {
-    this.token = invitationSchema.statics.generateToken();
-  }
-  next();
-});
 
 const Invitation = mongoose.model("Invitation", invitationSchema);
 

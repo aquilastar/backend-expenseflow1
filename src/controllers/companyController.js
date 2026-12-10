@@ -1,7 +1,8 @@
 // backend/src/controllers/companyController.js
 import Company from "../models/company.js";
 import User from "../models/user.js";
-import { auditLogger } from "../utils/auditLogger.js";
+import { auditLogger, logAction } from "../utils/auditLogger.js";
+import { countCompanyData, deleteCompanyCascade } from "../services/companyDeletion.js";
 import catchAsync from "../utils/catchAsync.js";
 import AppError from "../utils/AppError.js";
 
@@ -125,25 +126,43 @@ export const updateCompany = catchAsync(async (req, res, next) => {
   res.json({ success: true, message: "Company updated successfully", company });
 });
 
-// DELETE /api/companies/:id
+// DELETE /api/companies/:id            (cascading delete — see src/services/companyDeletion.js)
+// DELETE /api/companies/:id?dryRun=true (counts only, nothing is deleted)
 export const deleteCompany = catchAsync(async (req, res, next) => {
   const { id } = req.params;
+  const dryRun = req.query.dryRun === "true";
 
   if (!req.user.canManageCompany(id)) return next(new AppError("You can only delete your own company", 403));
 
   const company = await Company.findById(id);
   if (!company) return next(new AppError("Company not found", 404));
+  if (!company.isAdmin(req.user._id)) return next(new AppError("Only the company owner can delete it", 403));
 
-  const managers = await User.find({ companyId: id, globalRole: "manager" });
+  if (dryRun) {
+    const wouldDelete = await countCompanyData(company._id);
+    return res.json({ success: true, dryRun: true, wouldDelete });
+  }
 
-  await auditLogger.companyDeleted(company._id, req.user._id);
-  await Company.findByIdAndDelete(id);
-  await req.user.removeFromCompany();
-  await User.updateMany({ companyId: id }, { $set: { companyId: null, joinedCompanyAt: null } });
+  const summary = await deleteCompanyCascade(company._id);
 
-  console.log("✅ Company deleted:", { companyId: id, managersRemoved: managers.length });
+  // Written after the cascade; audit logs are kept as the record of what happened
+  await logAction({
+    action: "DELETE",
+    entity: "Company",
+    entityId: company._id,
+    userId: req.user._id,
+    companyId: company._id,
+    details: { name: company.name, ...summary },
+  });
 
-  res.json({ success: true, message: "Company deleted successfully" });
+  console.log("✅ Company deleted:", { companyId: id, ...summary.deleted, files: summary.files });
+
+  res.json({
+    success: true,
+    message: "Company deleted successfully",
+    deleted: summary.deleted,
+    files: summary.files,
+  });
 });
 
 // GET /api/companies/:id/managers

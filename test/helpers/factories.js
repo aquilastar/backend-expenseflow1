@@ -16,7 +16,7 @@ let counter = 0;
 const unique = () => `${Date.now()}-${++counter}`;
 
 export const tokenFor = (user) =>
-  jwt.sign({ userId: user._id }, process.env.JWT_SECRET, { expiresIn: "1h" });
+  jwt.sign({ userId: user._id, tv: user.tokenVersion || 0 }, process.env.JWT_SECRET, { expiresIn: "1h" });
 
 export const authHeader = (user) => ({ Authorization: `Bearer ${tokenFor(user)}` });
 

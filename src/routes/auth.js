@@ -2,7 +2,15 @@
 import express from "express";
 import protect from "../middleware/authMiddleware.js";
 import { loginLimiter, registerLimiter } from "../middleware/rateLimiter.js";
-import { register, login, getProfile, updateProfile, changePassword } from "../controllers/authController.js";
+import { requireAdmin } from "../utils/roles.js";
+import {
+  register,
+  login,
+  getProfile,
+  updateProfile,
+  changePassword,
+  adminResetPassword,
+} from "../controllers/authController.js";
 
 const router = express.Router();
 
@@ -160,5 +168,39 @@ router.put("/profile", protect, updateProfile);
  *         description: Internal server error
  */
 router.put("/password", protect, changePassword);
+
+/**
+ * @swagger
+ * /api/auth/users/{userId}/password:
+ *   put:
+ *     summary: Reset a company member's password (admin only); signs them out everywhere
+ *     tags: [Auth]
+ *     security:
+ *       - BearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: userId
+ *         required: true
+ *         schema: { type: string }
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [newPassword]
+ *             properties:
+ *               newPassword: { type: string }
+ *     responses:
+ *       200:
+ *         description: Password reset and the user's tokens revoked
+ *       400:
+ *         description: Weak password or own account
+ *       403:
+ *         description: Not an admin, or user belongs to another company
+ *       404:
+ *         description: User not found
+ */
+router.put("/users/:userId/password", protect, requireAdmin, adminResetPassword);
 
 export default router;
