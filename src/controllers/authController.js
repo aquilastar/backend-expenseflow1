@@ -1,5 +1,6 @@
 // backend/src/controllers/authController.js
 import bcrypt from "bcrypt";
+import mongoose from "mongoose";
 import jwt from "jsonwebtoken";
 import User from "../models/user.js";
 import Company from "../models/company.js";
@@ -44,7 +45,7 @@ export const register = catchAsync(async (req, res, next) => {
     invitation = await Invitation.findOne({
       token: invitationToken,
       status: "pending",
-      expiresAt: { $gt: new Date() },
+      expiresAt: mongoose.trusted({ $gt: new Date() }),
     });
 
     if (!invitation) return next(new AppError("Invalid or expired invitation", 400));

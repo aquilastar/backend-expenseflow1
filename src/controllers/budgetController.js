@@ -1,4 +1,5 @@
 // backend/src/controllers/budgetController.js
+import mongoose from "mongoose";
 import Budget from "../models/budget.js";
 import User from "../models/user.js";
 import { auditLogger } from "../utils/auditLogger.js";
@@ -14,7 +15,7 @@ async function checkAndSendBudgetAlerts(budget) {
     if (!type) return;
     const recipients = await User.find({
       companyId: budget.companyId,
-      globalRole: { $in: ["admin", "manager"] },
+      globalRole: mongoose.trusted({ $in: ["admin", "manager"] }),
       isActive: true,
     });
     if (recipients.length > 0) {

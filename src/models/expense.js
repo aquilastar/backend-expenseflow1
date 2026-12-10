@@ -293,7 +293,7 @@ expenseSchema.statics.findByCompany = function (companyId, options = {}) {
   const query = { companyId };
 
   if (options.startDate || options.endDate) {
-    query.date = {};
+    query.date = mongoose.trusted({});
     if (options.startDate) query.date.$gte = new Date(options.startDate);
     if (options.endDate) query.date.$lte = new Date(options.endDate);
   }
@@ -438,8 +438,8 @@ expenseSchema.post("save", async function (doc) {
       companyId: doc.companyId,
       category: doc.category,
       isActive: true,
-      startDate: { $lte: doc.date },
-      $or: [{ endDate: { $gte: doc.date } }, { endDate: null }],
+      startDate: mongoose.trusted({ $lte: doc.date }),
+      $or: [{ endDate: mongoose.trusted({ $gte: doc.date }) }, { endDate: null }],
     });
 
     if (!budget) return;

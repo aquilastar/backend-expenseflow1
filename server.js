@@ -30,16 +30,18 @@ import auditLogRoutes from "./src/routes/auditLogs.js";
 
 const app = express();
 mongoose.set("strictQuery", false);
+mongoose.set("sanitizeFilter", true);
 process.env.SUPPRESS_NO_CONFIG_WARNING = "true";
 
 // ✅ FIXED: Apply CORS before all other middleware (with whitelist)
 app.use(corsMiddleware);
 
 app.use(helmet());
-app.use(mongoSanitize());
 
 // Middleware
 app.use(express.json());
+// Must run after body parsing, otherwise req.body is not sanitized
+app.use(mongoSanitize());
 
 // ✅ FIXED: Apply global API rate limiting (with test environment bypass)
 if (process.env.NODE_ENV !== "test") {

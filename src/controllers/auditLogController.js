@@ -1,4 +1,5 @@
 // backend/src/controllers/auditLogController.js
+import mongoose from "mongoose";
 import AuditLog from "../models/auditLog.js";
 import catchAsync from "../utils/catchAsync.js";
 
@@ -16,7 +17,7 @@ export const getAuditLogs = catchAsync(async (req, res) => {
   if (entity) query.entity = entity;
 
   if (startDate || endDate) {
-    query.timestamp = {};
+    query.timestamp = mongoose.trusted({});
     if (startDate) query.timestamp.$gte = new Date(startDate);
     if (endDate) query.timestamp.$lte = new Date(endDate);
   }
@@ -47,7 +48,14 @@ export const getEntityLogs = catchAsync(async (req, res) => {
   const { entity, entityId } = req.params;
   const { limit = 50 } = req.query;
 
-  const logs = await AuditLog.findByEntity(entity, entityId, parseInt(limit));
+  if (!req.user.companyId) {
+    return res.json({ success: true, logs: [], count: 0 });
+  }
+
+  const logs = await AuditLog.find({ entity, entityId, companyId: req.user.companyId })
+    .sort({ timestamp: -1 })
+    .limit(parseInt(limit))
+    .populate("userId", "firstName lastName email");
 
   res.json({ success: true, logs, count: logs.length });
 });
@@ -95,7 +103,7 @@ export const getAuditStats = catchAsync(async (req, res) => {
 
   const logs = await AuditLog.find({
     companyId: req.user.companyId,
-    timestamp: { $gte: startDate },
+    timestamp: mongoose.trusted({ $gte: startDate }),
   }).lean();
 
   const byAction = logs.reduce((acc, log) => { acc[log.action] = (acc[log.action] || 0) + 1; return acc; }, {});

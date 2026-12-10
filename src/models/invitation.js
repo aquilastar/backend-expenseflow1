@@ -88,7 +88,7 @@ invitationSchema.statics.findActiveByToken = function (token) {
   return this.findOne({
     token,
     status: "pending",
-    expiresAt: { $gt: new Date() },
+    expiresAt: mongoose.trusted({ $gt: new Date() }),
   });
 };
 
