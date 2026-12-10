@@ -1,4 +1,14 @@
 // backend/src/utils/emailTemplates.js
+//
+// Every template returns { subject, html, text }. Anything user-controlled
+// (names, descriptions, reasons, company names) is escaped with `esc()` before it
+// goes into HTML, and the plain-text part carries the same content with no markup.
+import { FilterXSS } from 'xss';
+
+// Empty allowlist: every tag is escaped into inert text (`<b>` → `&lt;b&gt;`).
+// Use only in text nodes between tags, never inside HTML attributes.
+const plainContent = new FilterXSS({ whiteList: {} });
+const esc = (value) => plainContent.process(String(value ?? ''));
 
 const FRONTEND_URL = process.env.FRONTEND_URL || 'http://localhost:3000';
 const APP_NAME = process.env.APP_NAME || 'ExpenseFlow';
@@ -132,7 +142,7 @@ export const expenseApprovedEmail = (expense, approver) => {
       <h2 style="margin: 0; font-size: 20px;">✅ Expense Approved</h2>
     </div>
     
-    <p>Good news! Your expense has been approved by <strong>${approver.firstName} ${approver.lastName}</strong>.</p>
+    <p>Good news! Your expense has been approved by <strong>${esc(approver.firstName)} ${esc(approver.lastName)}</strong>.</p>
     
     <table>
       <tr>
@@ -141,11 +151,11 @@ export const expenseApprovedEmail = (expense, approver) => {
       </tr>
       <tr>
         <td class="label">Category</td>
-        <td>${expense.category}</td>
+        <td>${esc(expense.category)}</td>
       </tr>
       <tr>
         <td class="label">Description</td>
-        <td>${expense.description}</td>
+        <td>${esc(expense.description)}</td>
       </tr>
       <tr>
         <td class="label">Date</td>
@@ -176,7 +186,7 @@ export const expenseRejectedEmail = (expense, reason) => {
     ${reason ? `
       <div style="background-color: #FEF3C7; border-left: 4px solid ${COLORS.warning}; padding: 15px; margin: 20px 0;">
         <p style="margin: 0; font-weight: 600;">Rejection Reason:</p>
-        <p style="margin: 5px 0 0 0;">${reason}</p>
+        <p style="margin: 5px 0 0 0;">${esc(reason)}</p>
       </div>
     ` : ''}
     
@@ -187,11 +197,11 @@ export const expenseRejectedEmail = (expense, reason) => {
       </tr>
       <tr>
         <td class="label">Category</td>
-        <td>${expense.category}</td>
+        <td>${esc(expense.category)}</td>
       </tr>
       <tr>
         <td class="label">Description</td>
-        <td>${expense.description}</td>
+        <td>${esc(expense.description)}</td>
       </tr>
     </table>
     
@@ -218,7 +228,7 @@ export const budgetAlertEmail = (budget, percentage, type) => {
       <h2 style="margin: 0; font-size: 20px;">${icon} ${title}</h2>
     </div>
     
-    <p>Your <strong>${budget.category}</strong> budget has reached <strong>${formatPercentage(percentage)}</strong> of its limit.</p>
+    <p>Your <strong>${esc(budget.category)}</strong> budget has reached <strong>${formatPercentage(percentage)}</strong> of its limit.</p>
     
     <div style="background-color: ${COLORS.background}; border-radius: 8px; padding: 4px; margin: 20px 0;">
       <div style="background-color: ${color}; height: 30px; border-radius: 4px; width: ${Math.min(percentage, 100)}%; display: flex; align-items: center; justify-content: center; color: white; font-weight: 600;">
@@ -263,7 +273,7 @@ export const invitationEmail = (invitation, companyName) => {
     
     <p>Hello!</p>
     
-    <p><strong>${invitation.inviterName}</strong> has invited you to join <strong>${companyName}</strong> on ${APP_NAME}.</p>
+    <p><strong>${esc(invitation.inviterName)}</strong> has invited you to join <strong>${esc(companyName)}</strong> on ${APP_NAME}.</p>
     
     <div style="background-color: ${COLORS.background}; padding: 20px; border-radius: 8px; margin: 20px 0;">
       <h3 style="margin-top: 0; color: ${COLORS.primary};">What is ${APP_NAME}?</h3>
@@ -271,7 +281,7 @@ export const invitationEmail = (invitation, companyName) => {
     </div>
     
     <center>
-      <a href="${FRONTEND_URL}/register?token=${invitation.token}" class="button" style="font-size: 16px; padding: 16px 32px;">Accept Invitation</a>
+      <a href="${FRONTEND_URL}/register?token=${encodeURIComponent(invitation.token)}" class="button" style="font-size: 16px; padding: 16px 32px;">Accept Invitation</a>
     </center>
     
     <p style="color: ${COLORS.textLight}; font-size: 14px; margin-top: 30px;">
@@ -288,7 +298,7 @@ export const invitationEmail = (invitation, companyName) => {
 // Weekly Digest Email
 export const weeklyDigestEmail = (user, stats) => {
   const content = `
-    <h2>Hi ${user.firstName},</h2>
+    <h2>Hi ${esc(user.firstName)},</h2>
     
     <p style="color: ${COLORS.textLight};">Here's your expense summary for the week of <strong>${formatDate(stats.weekStart)}</strong> to <strong>${formatDate(stats.weekEnd)}</strong>.</p>
     
@@ -304,7 +314,7 @@ export const weeklyDigestEmail = (user, stats) => {
       </div>
       
       <div style="background-color: ${COLORS.background}; padding: 20px; border-radius: 8px; text-align: center;">
-        <div style="font-size: 20px; font-weight: 700; color: ${COLORS.primary};">${stats.topCategory}</div>
+        <div style="font-size: 20px; font-weight: 700; color: ${COLORS.primary};">${esc(stats.topCategory)}</div>
         <div style="color: ${COLORS.textLight}; font-size: 14px; margin-top: 5px;">Top Category</div>
       </div>
       

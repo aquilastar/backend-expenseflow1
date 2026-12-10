@@ -148,7 +148,7 @@ describe("NoSQL injection", () => {
     it("rejects an operator object that reaches a query directly", async () => {
       // app.js sets sanitizeFilter globally; importing it above applies the setting
       expect(mongoose.get("sanitizeFilter")).toBe(true);
-      await expect(Invitation.findOne({ token: { $ne: null } })).rejects.toThrow(/Cast to string failed/);
+      await expect(Invitation.findOne({ tokenHash: { $ne: null } })).rejects.toThrow(/Cast to string failed/);
       await expect(User.findOne({ email: { $gt: "" } })).rejects.toThrow(/Cast to string failed/);
     });
   });
