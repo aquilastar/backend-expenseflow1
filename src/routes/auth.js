@@ -1,6 +1,6 @@
 // backend/src/routes/auth.js
 import express from "express";
-import protect from "../middleware/authMiddleware.js";
+import protect, { requireSignedToken } from "../middleware/authMiddleware.js";
 import validate from "../middleware/validate.js";
 import { registerSchema, loginSchema, updateProfileSchema, changePasswordSchema, adminResetPasswordParams, adminResetPasswordSchema } from "../validation/schemas.js";
 import { loginLimiter, registerLimiter } from "../middleware/rateLimiter.js";
@@ -11,6 +11,7 @@ import {
   getProfile,
   updateProfile,
   changePassword,
+  logout,
   adminResetPassword,
 } from "../controllers/authController.js";
 
@@ -170,6 +171,22 @@ router.put("/profile", protect, validate({ body: updateProfileSchema }), updateP
  *         description: Internal server error
  */
 router.put("/password", protect, validate({ body: changePasswordSchema }), changePassword);
+
+/**
+ * @swagger
+ * /api/auth/logout:
+ *   post:
+ *     summary: Log out everywhere (revokes every token of the current user)
+ *     tags: [Auth]
+ *     security:
+ *       - BearerAuth: []
+ *     responses:
+ *       204:
+ *         description: All sessions ended (also returned if this token was already revoked)
+ *       401:
+ *         description: Missing, malformed or expired token
+ */
+router.post("/logout", requireSignedToken, logout);
 
 /**
  * @swagger

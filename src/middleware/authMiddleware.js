@@ -22,6 +22,28 @@ const createErrorResponse = (type, details = {}) => ({
   ...(DEBUG && { details }),
 });
 
+/**
+ * Read and verify the Bearer token (signature + expiry only).
+ * Resolves to { payload } or { error } with the ERROR_MESSAGES key to send.
+ */
+const readBearerToken = (req) => {
+  const authHeader = req.header("Authorization");
+
+  if (!authHeader) return { error: "NO_TOKEN" };
+  if (!authHeader.startsWith(TOKEN_PREFIX)) return { error: "INVALID_TOKEN" };
+
+  const token = authHeader.replace(TOKEN_PREFIX, "").trim();
+  if (!token) return { error: "NO_TOKEN" };
+
+  try {
+    const payload = jwt.verify(token, config.jwt.secret);
+    if (!payload.userId) return { error: "INVALID_TOKEN" };
+    return { payload, token };
+  } catch (jwtError) {
+    return { error: jwtError.name === "TokenExpiredError" ? "EXPIRED_TOKEN" : "INVALID_TOKEN" };
+  }
+};
+
 const protect = async (req, res, next) => {
   const startTime = Date.now();
 
@@ -32,66 +54,37 @@ const protect = async (req, res, next) => {
       console.log("═".repeat(50));
     }
 
-    const authHeader = req.header("Authorization");
-
-    if (!authHeader) {
-      if (DEBUG) console.log("❌ No Authorization header found");
-      return res.status(401).json(createErrorResponse("NO_TOKEN"));
-    }
-
-    if (!authHeader.startsWith(TOKEN_PREFIX)) {
-      if (DEBUG) console.log("❌ Invalid token format");
-      return res.status(401).json(createErrorResponse("INVALID_TOKEN"));
-    }
-
-    const token = authHeader.replace(TOKEN_PREFIX, "").trim();
-
-    if (!token) {
-      if (DEBUG) console.log("❌ Token is empty");
-      return res.status(401).json(createErrorResponse("NO_TOKEN"));
-    }
-
-    if (DEBUG) console.log("✅ Token extracted successfully");
-
-    if (DEBUG) console.log("🔐 Verifying JWT token...");
-
-    let decoded;
-    try {
-      decoded = jwt.verify(token, config.jwt.secret);
-    } catch (jwtError) {
-      if (jwtError.name === "TokenExpiredError") {
-        return res.status(401).json(createErrorResponse("EXPIRED_TOKEN"));
-      }
-      return res.status(401).json(createErrorResponse("INVALID_TOKEN"));
-    }
-
-    if (!decoded.userId) {
-      if (DEBUG) console.log("❌ Token missing userId");
-      return res.status(401).json(createErrorResponse("INVALID_TOKEN"));
+    const { payload: decoded, token, error } = readBearerToken(req);
+    if (error) {
+      if (DEBUG) console.log("❌ Token rejected:", error);
+      return res.status(401).json(createErrorResponse(error));
     }
 
     if (DEBUG) console.log("🔍 Looking up user by ID:", decoded.userId);
 
+    // Read fresh on every request (no cache), so a logout or password change
+    // takes effect on the very next request.
     const user = await User.findById(decoded.userId).select("-password");
 
+    // Missing user, deactivated user and revoked token all get the SAME response,
+    // so a caller can't tell which one applies.
     if (!user) {
       if (DEBUG) console.log("❌ User not found");
-      return res.status(401).json(createErrorResponse("USER_NOT_FOUND"));
+      return res.status(401).json(createErrorResponse("EXPIRED_TOKEN"));
     }
 
     // ✅ FIXED C4: Check if user is active (not deactivated)
     if (!user.isActive) {
       if (DEBUG) console.log("❌ User account is deactivated:", user._id);
-      console.warn(
-        `⚠️  Deactivated user attempted login: ${user.email} (ID: ${user._id})`,
-      );
-      return res.status(401).json(createErrorResponse("USER_NOT_FOUND")); // Same response as invalid token to prevent enumeration
+      console.warn(`⚠️  Deactivated user attempted access (ID: ${user._id})`);
+      return res.status(401).json(createErrorResponse("EXPIRED_TOKEN"));
     }
 
-    // Revoked by a password change/reset: token was issued for an older version.
-    // Tokens issued before tokenVersion existed carry no `tv` and count as 0.
+    // Revoked by logout or a password change/reset: issued for an older version.
+    // Legacy tokens (issued before `tv` existed) carry no `tv` and count as 0, so
+    // they keep working only until the user's first logout/password change.
     if ((decoded.tv ?? 0) !== (user.tokenVersion ?? 0)) {
-      if (DEBUG) console.log("❌ Token revoked (password changed)");
+      if (DEBUG) console.log("❌ Token revoked");
       return res.status(401).json(createErrorResponse("EXPIRED_TOKEN"));
     }
 
@@ -106,6 +99,7 @@ const protect = async (req, res, next) => {
 
     req.user = user;
     req.token = token;
+    req.tokenPayload = decoded;
 
     req.authInfo = {
       userId: user._id.toString(),
@@ -137,6 +131,19 @@ const protect = async (req, res, next) => {
       ...(DEBUG && { details: error.message }),
     });
   }
+};
+
+/**
+ * Weaker check, for logout only: the token must be correctly signed and not
+ * expired, but may already be revoked — so logging out twice with the same
+ * token is a harmless no-op instead of a 401. Sets req.tokenPayload.
+ */
+export const requireSignedToken = (req, res, next) => {
+  const { payload, error } = readBearerToken(req);
+  if (error) return res.status(401).json(createErrorResponse(error));
+
+  req.tokenPayload = payload;
+  next();
 };
 
 export default protect;

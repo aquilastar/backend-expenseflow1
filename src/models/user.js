@@ -59,8 +59,10 @@ const userSchema = new mongoose.Schema(
       default: true,
     },
 
-    // Bumped on every password change/reset. JWTs carry the version they were
-    // issued with (`tv`); protect() rejects any token with an older version.
+    // Session version. Bumped atomically ($inc) on logout and on every password
+    // change/reset. JWTs carry the version they were issued with (`tv`);
+    // protect() rejects any token whose `tv` differs. Documents created before
+    // this field existed have no value and count as 0. Never sent to clients.
     tokenVersion: {
       type: Number,
       default: 0,
@@ -111,7 +113,16 @@ const userSchema = new mongoose.Schema(
   },
   {
     timestamps: true,
-    toJSON: { virtuals: true },
+    toJSON: {
+      virtuals: true,
+      // Never sent to clients, whichever endpoint serializes a user
+      transform: (doc, ret) => {
+        delete ret.password;
+        delete ret.tokenVersion;
+        delete ret.passwordChangedAt;
+        return ret;
+      },
+    },
     toObject: { virtuals: true },
   },
 );
@@ -165,15 +176,35 @@ userSchema.methods.removeFromCompany = async function () {
 };
 
 /**
- * Every password change or reset goes through here: hashes the new password
- * and bumps tokenVersion, which revokes all JWTs issued before this moment.
- * Saves the user. Resolves to the user.
+ * Every password change or reset goes through here. The new hash and the
+ * tokenVersion bump are written in ONE atomic update ($set + $inc), so
+ * concurrent changes/logouts can't lose an increment, and every JWT issued
+ * before this moment stops working.
+ * Resolves to the updated user (with the new tokenVersion).
  */
 userSchema.methods.setPassword = async function (newPassword) {
-  this.password = await bcrypt.hash(newPassword, 12);
-  this.tokenVersion = (this.tokenVersion || 0) + 1;
-  this.passwordChangedAt = new Date();
-  return this.save();
+  const password = await bcrypt.hash(newPassword, 12);
+  return this.constructor.findOneAndUpdate(
+    { _id: this._id },
+    { $set: { password, passwordChangedAt: new Date() }, $inc: { tokenVersion: 1 } },
+    { new: true },
+  );
+};
+
+/**
+ * Logout: end every session of this user (all devices) by bumping tokenVersion.
+ * Conditional on the caller's token still being current, so repeating a logout
+ * with the same token is a no-op rather than a second bump.
+ * Resolves to true if sessions were revoked, false if that token was already stale.
+ */
+userSchema.statics.revokeSessions = async function (userId, tokenVersionInToken) {
+  const tv = tokenVersionInToken ?? 0;
+  const current =
+    tv === 0
+      ? { $or: [{ tokenVersion: 0 }, { tokenVersion: mongoose.trusted({ $exists: false }) }] }
+      : { tokenVersion: tv };
+  const result = await this.updateOne({ _id: userId, ...current }, { $inc: { tokenVersion: 1 } });
+  return result.modifiedCount === 1;
 };
 
 // ✅ UPDATED: Added isActive to safe object

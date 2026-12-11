@@ -4,7 +4,7 @@ import jwt from "jsonwebtoken";
 import User from "../models/user.js";
 import Company from "../models/company.js";
 import Invitation from "../models/invitation.js";
-import { auditLogger } from "../utils/auditLogger.js";
+import { auditLogger, logAction } from "../utils/auditLogger.js";
 import config from "../config/env.js";
 import catchAsync from "../utils/catchAsync.js";
 import AppError from "../utils/AppError.js";
@@ -143,6 +143,21 @@ export const updateProfile = catchAsync(async (req, res, next) => {
   res.json({ success: true, message: "Profile updated successfully", user: user.toSafeObject() });
 });
 
+// POST /api/auth/logout
+// Ends ALL of the user's sessions (every device) by bumping tokenVersion.
+// Idempotent: a token that is already revoked just gets 204 again.
+export const logout = catchAsync(async (req, res) => {
+  const { userId, tv } = req.tokenPayload;
+
+  const revoked = await User.revokeSessions(userId, tv);
+
+  if (revoked) {
+    await logAction({ action: "LOGOUT", entity: "System", entityId: userId, userId, details: {} });
+  }
+
+  res.status(204).end();
+});
+
 // PUT /api/auth/password
 export const changePassword = catchAsync(async (req, res, next) => {
   const { currentPassword, newPassword } = req.validated.body;
@@ -154,7 +169,7 @@ export const changePassword = catchAsync(async (req, res, next) => {
   if (!isPasswordValid) return next(new AppError("Current password is incorrect", 401));
 
   // Revokes every existing token, including the one used for this request
-  await user.setPassword(newPassword);
+  const updated = await user.setPassword(newPassword);
 
   await auditLogger.userUpdated(
     user._id,
@@ -167,7 +182,7 @@ export const changePassword = catchAsync(async (req, res, next) => {
   res.json({
     success: true,
     message: "Password updated successfully. Other sessions have been signed out.",
-    token: generateToken(user),
+    token: generateToken(updated),
   });
 });
 
