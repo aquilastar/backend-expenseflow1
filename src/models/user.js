@@ -14,6 +14,14 @@ const userSchema = new mongoose.Schema(
       required: true,
     },
 
+    // Set by POST /api/auth/verify-email (or at registration via an invitation,
+    // whose emailed link already proves the address). Documents created before
+    // this field existed read as false. Nothing is gated on it yet.
+    emailVerified: {
+      type: Boolean,
+      default: false,
+    },
+
     firstName: {
       type: String,
       required: true,
@@ -183,9 +191,18 @@ userSchema.methods.removeFromCompany = async function () {
  * Resolves to the updated user (with the new tokenVersion).
  */
 userSchema.methods.setPassword = async function (newPassword) {
+  return this.constructor.updatePassword({ _id: this._id }, newPassword);
+};
+
+/**
+ * Same atomic password write + session revocation, for callers without a loaded
+ * document (password reset). `filter` can add conditions, e.g. that the email
+ * still matches; resolves to null when nothing matched.
+ */
+userSchema.statics.updatePassword = async function (filter, newPassword) {
   const password = await bcrypt.hash(newPassword, 12);
-  return this.constructor.findOneAndUpdate(
-    { _id: this._id },
+  return this.findOneAndUpdate(
+    filter,
     { $set: { password, passwordChangedAt: new Date() }, $inc: { tokenVersion: 1 } },
     { new: true },
   );
@@ -215,6 +232,7 @@ userSchema.methods.toSafeObject = function () {
   return {
     id: userObj._id?.toString(),
     email: userObj.email,
+    emailVerified: userObj.emailVerified === true,
     firstName: userObj.firstName,
     lastName: userObj.lastName,
     fullName: this.fullName,

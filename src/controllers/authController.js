@@ -5,6 +5,13 @@ import User from "../models/user.js";
 import Company from "../models/company.js";
 import Invitation from "../models/invitation.js";
 import { auditLogger, logAction } from "../utils/auditLogger.js";
+import { sendPasswordResetEmail, sendVerificationEmail } from "../utils/emailService.js";
+import {
+  issueToken,
+  consumeToken,
+  PASSWORD_RESET_TTL_MS,
+  EMAIL_VERIFY_TTL_MS,
+} from "../services/tokens.js";
 import config from "../config/env.js";
 import catchAsync from "../utils/catchAsync.js";
 import AppError from "../utils/AppError.js";
@@ -17,6 +24,30 @@ const generateToken = (user) =>
 
 // Request bodies are validated by Zod at the route (src/validation/schemas.js):
 // required fields, types and password rules are guaranteed in req.validated.body.
+
+const FORGOT_PASSWORD_MESSAGE = "If an account exists for that email, a password reset link has been sent.";
+const INVALID_RESET_MESSAGE = "Invalid or expired reset token";
+const INVALID_VERIFY_MESSAGE = "Verification link is invalid or has expired";
+
+const requestMeta = (req) => ({ requestedIp: req.ip || null, userAgent: req.get("user-agent") || null });
+
+// Issue an email_verify token (replacing any earlier one) and email the link.
+// Failures are logged, never thrown: registration must not fail on email.
+const sendVerificationLink = async (user, req) => {
+  try {
+    const token = await issueToken({
+      userId: user._id,
+      type: "email_verify",
+      email: user.email,
+      ttlMs: EMAIL_VERIFY_TTL_MS,
+      ...requestMeta(req),
+    });
+    return await sendVerificationEmail(user, token, "24 hours");
+  } catch (error) {
+    console.error("Failed to send verification email (non-blocking):", error.message);
+    return { success: false };
+  }
+};
 
 // POST /api/auth/register
 export const register = catchAsync(async (req, res, next) => {
@@ -56,6 +87,8 @@ export const register = catchAsync(async (req, res, next) => {
     globalRole: role,
     companyId,
     joinedCompanyAt: companyId ? new Date() : null,
+    // The invitation link was emailed to this exact address, which proves it
+    emailVerified: Boolean(invitation),
   });
 
   if (invitation) {
@@ -63,6 +96,9 @@ export const register = catchAsync(async (req, res, next) => {
     const company = await Company.findById(companyId);
     if (company) await company.addManager(user._id);
     await auditLogger.invitationAccepted(invitation._id, user._id, companyId);
+  } else {
+    // No welcome email exists, so this verification email is the only one sent
+    await sendVerificationLink(user, req);
   }
 
   await auditLogger.userCreated(
@@ -141,6 +177,95 @@ export const updateProfile = catchAsync(async (req, res, next) => {
   }
 
   res.json({ success: true, message: "Profile updated successfully", user: user.toSafeObject() });
+});
+
+// POST /api/auth/forgot-password
+// Always the same 200 body. It is sent BEFORE any account-dependent work, so the
+// status, the body and the response time are identical whether or not the
+// email belongs to an account.
+export const forgotPassword = async (req, res) => {
+  const { email } = req.validated.body;
+
+  res.json({ success: true, message: FORGOT_PASSWORD_MESSAGE });
+
+  try {
+    const user = await User.findOne({ email, isActive: true });
+    if (!user) return;
+
+    const token = await issueToken({
+      userId: user._id,
+      type: "password_reset",
+      email: user.email,
+      ttlMs: PASSWORD_RESET_TTL_MS,
+      ...requestMeta(req),
+    });
+    await sendPasswordResetEmail(user, token, "1 hour");
+  } catch (error) {
+    // Response already sent; never log the token or the address
+    console.error("Password reset request failed after responding:", error.message);
+  }
+};
+
+// POST /api/auth/reset-password
+// Consumes the token atomically, then sets the new password AND bumps
+// tokenVersion in one update (all sessions revoked). No auto-login: the user
+// signs in again with the new password.
+export const resetPassword = catchAsync(async (req, res, next) => {
+  const { token, newPassword } = req.validated.body;
+
+  const consumed = await consumeToken({ rawToken: token, type: "password_reset" });
+  if (!consumed) return next(new AppError(INVALID_RESET_MESSAGE, 400));
+
+  // Only while the account still has the address the link was sent to
+  const user = await User.updatePassword(
+    { _id: consumed.userId, email: consumed.email, isActive: true },
+    newPassword,
+  );
+  if (!user) return next(new AppError(INVALID_RESET_MESSAGE, 400));
+
+  await auditLogger.userUpdated(
+    user._id,
+    user._id,
+    { action: "password_reset_via_email", timestamp: new Date().toISOString() },
+    user.companyId
+  );
+
+  res.json({ success: true, message: "Password has been reset. Please log in with your new password." });
+});
+
+// POST /api/auth/resend-verification  (authenticated)
+export const resendVerification = catchAsync(async (req, res, next) => {
+  if (req.user.emailVerified) return next(new AppError("Email is already verified", 409));
+
+  await sendVerificationLink(req.user, req);
+
+  res.json({ success: true, message: "A new verification link has been sent to your email address." });
+});
+
+// POST /api/auth/verify-email
+// The emailed link opens the frontend (/verify-email?token=...), which posts the
+// token here — the same pattern as invitations and password reset.
+export const verifyEmail = catchAsync(async (req, res, next) => {
+  const { token } = req.validated.body;
+
+  const consumed = await consumeToken({ rawToken: token, type: "email_verify" });
+  if (!consumed) return next(new AppError(INVALID_VERIFY_MESSAGE, 400));
+
+  // Rejected if the account's email changed after the link was sent
+  const result = await User.updateOne(
+    { _id: consumed.userId, email: consumed.email },
+    { $set: { emailVerified: true } },
+  );
+  if (result.matchedCount === 0) return next(new AppError(INVALID_VERIFY_MESSAGE, 400));
+
+  await auditLogger.userUpdated(
+    consumed.userId,
+    consumed.userId,
+    { action: "email_verified", timestamp: new Date().toISOString() },
+    null
+  );
+
+  res.json({ success: true, message: "Email verified successfully" });
 });
 
 // POST /api/auth/logout

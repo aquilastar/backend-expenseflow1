@@ -2,8 +2,23 @@
 import express from "express";
 import protect, { requireSignedToken } from "../middleware/authMiddleware.js";
 import validate from "../middleware/validate.js";
-import { registerSchema, loginSchema, updateProfileSchema, changePasswordSchema, adminResetPasswordParams, adminResetPasswordSchema } from "../validation/schemas.js";
-import { loginLimiter, registerLimiter } from "../middleware/rateLimiter.js";
+import {
+  registerSchema,
+  loginSchema,
+  updateProfileSchema,
+  changePasswordSchema,
+  adminResetPasswordParams,
+  adminResetPasswordSchema,
+  forgotPasswordSchema,
+  resetPasswordSchema,
+  verifyEmailSchema,
+} from "../validation/schemas.js";
+import {
+  loginLimiter,
+  registerLimiter,
+  strictLimiter,
+  forgotPasswordLimiter,
+} from "../middleware/rateLimiter.js";
 import { requireAdmin } from "../utils/roles.js";
 import {
   register,
@@ -13,6 +28,10 @@ import {
   changePassword,
   logout,
   adminResetPassword,
+  forgotPassword,
+  resetPassword,
+  resendVerification,
+  verifyEmail,
 } from "../controllers/authController.js";
 
 const router = express.Router();
@@ -187,6 +206,101 @@ router.put("/password", protect, validate({ body: changePasswordSchema }), chang
  *         description: Missing, malformed or expired token
  */
 router.post("/logout", requireSignedToken, logout);
+
+/**
+ * @swagger
+ * /api/auth/forgot-password:
+ *   post:
+ *     summary: Email a password reset link (same response whether or not the account exists)
+ *     tags: [Auth]
+ *     security: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [email]
+ *             properties:
+ *               email: { type: string, format: email }
+ *     responses:
+ *       200:
+ *         description: Generic confirmation (no account enumeration)
+ *       400:
+ *         description: Invalid email format
+ *       429:
+ *         description: More than 5 requests per hour for this email address
+ */
+router.post("/forgot-password", forgotPasswordLimiter, validate({ body: forgotPasswordSchema }), forgotPassword);
+
+/**
+ * @swagger
+ * /api/auth/reset-password:
+ *   post:
+ *     summary: Set a new password with a reset token (signs out every session)
+ *     tags: [Auth]
+ *     security: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [token, newPassword]
+ *             properties:
+ *               token: { type: string }
+ *               newPassword: { type: string }
+ *     responses:
+ *       200:
+ *         description: Password reset; log in again
+ *       400:
+ *         description: Invalid or expired reset token, or weak password
+ */
+router.post("/reset-password", validate({ body: resetPasswordSchema }), resetPassword);
+
+/**
+ * @swagger
+ * /api/auth/resend-verification:
+ *   post:
+ *     summary: Email a new verification link (the previous link stops working)
+ *     tags: [Auth]
+ *     security:
+ *       - BearerAuth: []
+ *     responses:
+ *       200:
+ *         description: Link sent
+ *       401:
+ *         description: Not authenticated
+ *       409:
+ *         description: Email is already verified
+ *       429:
+ *         description: More than 10 requests per minute
+ */
+router.post("/resend-verification", protect, strictLimiter, resendVerification);
+
+/**
+ * @swagger
+ * /api/auth/verify-email:
+ *   post:
+ *     summary: Verify an email address with the token from the emailed link
+ *     tags: [Auth]
+ *     security: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [token]
+ *             properties:
+ *               token: { type: string }
+ *     responses:
+ *       200:
+ *         description: Email verified
+ *       400:
+ *         description: Verification link is invalid or has expired
+ */
+router.post("/verify-email", validate({ body: verifyEmailSchema }), verifyEmail);
 
 /**
  * @swagger

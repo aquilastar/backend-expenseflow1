@@ -330,3 +330,74 @@ export const invitationEmail = (invitation, companyName) => {
     ].join('\n')
   };
 };
+
+// Links are built from FRONTEND_URL (env), never from request headers
+const tokenLink = (path, token) => `${FRONTEND_URL}${path}?token=${encodeURIComponent(token)}`;
+
+// Password Reset Email
+export const passwordResetEmail = (user, token, expiresIn) => {
+  const link = tokenLink('/reset-password', token);
+  const content = `
+    <h2>Reset your password</h2>
+
+    <p>Hi ${esc(user.firstName)},</p>
+
+    <p>We received a request to reset the password for your ${APP_NAME} account. This link works once and expires in ${esc(expiresIn)}.</p>
+
+    <center>
+      <a href="${link}" class="button">Reset Password</a>
+    </center>
+
+    <p style="color: ${COLORS.textLight}; font-size: 14px; margin-top: 30px;">
+      If you didn't request a password reset, you can safely ignore this email — your password won't change.
+      Resetting your password signs you out of every device.
+    </p>
+  `;
+
+  return {
+    subject: `Reset your ${APP_NAME} password`,
+    html: emailWrapper(content, 'Reset your password'),
+    text: [
+      `Hi ${user.firstName},`,
+      '',
+      `We received a request to reset the password for your ${APP_NAME} account.`,
+      `Reset it here (works once, expires in ${expiresIn}): ${link}`,
+      '',
+      "If you didn't request a password reset, you can ignore this email — your password won't change.",
+      'Resetting your password signs you out of every device.'
+    ].join('\n')
+  };
+};
+
+// Email Verification Email
+export const emailVerificationEmail = (user, token, expiresIn) => {
+  const link = tokenLink('/verify-email', token);
+  const content = `
+    <h2>Confirm your email address</h2>
+
+    <p>Hi ${esc(user.firstName)},</p>
+
+    <p>Please confirm that this is the email address for your ${APP_NAME} account. This link expires in ${esc(expiresIn)}.</p>
+
+    <center>
+      <a href="${link}" class="button">Verify Email</a>
+    </center>
+
+    <p style="color: ${COLORS.textLight}; font-size: 14px; margin-top: 30px;">
+      If you didn't create a ${APP_NAME} account, you can safely ignore this email.
+    </p>
+  `;
+
+  return {
+    subject: `Confirm your email for ${APP_NAME}`,
+    html: emailWrapper(content, 'Confirm your email'),
+    text: [
+      `Hi ${user.firstName},`,
+      '',
+      `Please confirm that this is the email address for your ${APP_NAME} account.`,
+      `Verify it here (expires in ${expiresIn}): ${link}`,
+      '',
+      `If you didn't create a ${APP_NAME} account, you can ignore this email.`
+    ].join('\n')
+  };
+};

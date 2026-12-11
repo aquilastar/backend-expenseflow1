@@ -70,6 +70,17 @@ export const changePasswordSchema = z.object({
   newPassword: strongPassword,
 });
 
+export const forgotPasswordSchema = z.object({ email });
+
+const linkToken = z.string().trim().min(1, "Token is required").max(200);
+
+export const resetPasswordSchema = z.object({
+  token: linkToken,
+  newPassword: strongPassword,
+});
+
+export const verifyEmailSchema = z.object({ token: linkToken });
+
 export const adminResetPasswordParams = z.object({ userId: objectId });
 export const adminResetPasswordSchema = z.object({ newPassword: strongPassword });
 

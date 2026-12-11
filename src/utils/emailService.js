@@ -126,3 +126,63 @@ export const sendInvitationEmail = async (email, token, inviterName, companyName
     return { success: false, error: error.message };
   }
 };
+
+/**
+ * Send password reset email (raw token goes into the link only — never logged)
+ */
+export const sendPasswordResetEmail = async (user, token, expiresIn) => {
+  if (!isEmailEnabled()) {
+    console.warn('⚠️ Email not configured, skipping password reset email');
+    return { success: false, message: 'Email not configured' };
+  }
+
+  try {
+    const emailData = emailTemplates.passwordResetEmail(user, token, expiresIn);
+
+    const result = await sendEmail({
+      to: user.email,
+      subject: emailData.subject,
+      html: emailData.html,
+      text: emailData.text
+    });
+
+    if (result.success) {
+      console.log('✅ Password reset email sent');
+    }
+
+    return result;
+  } catch (error) {
+    console.error('❌ Failed to send password reset email:', error.message);
+    return { success: false, error: error.message };
+  }
+};
+
+/**
+ * Send email verification email (raw token goes into the link only — never logged)
+ */
+export const sendVerificationEmail = async (user, token, expiresIn) => {
+  if (!isEmailEnabled()) {
+    console.warn('⚠️ Email not configured, skipping verification email');
+    return { success: false, message: 'Email not configured' };
+  }
+
+  try {
+    const emailData = emailTemplates.emailVerificationEmail(user, token, expiresIn);
+
+    const result = await sendEmail({
+      to: user.email,
+      subject: emailData.subject,
+      html: emailData.html,
+      text: emailData.text
+    });
+
+    if (result.success) {
+      console.log('✅ Verification email sent');
+    }
+
+    return result;
+  } catch (error) {
+    console.error('❌ Failed to send verification email:', error.message);
+    return { success: false, error: error.message };
+  }
+};

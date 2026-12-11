@@ -89,3 +89,27 @@ export const strictLimiter = rateLimit({
   },
   skip: (req) => process.env.NODE_ENV === "test",
 });
+
+/**
+ * Forgot-password limiter: 5 requests per hour per target email address
+ * (normalized), whatever IP they come from — stops one inbox being flooded with
+ * reset emails. The global apiLimiter (100/min per IP) still applies on top.
+ * Same 429 for known and unknown addresses, so it reveals nothing.
+ */
+export const createForgotPasswordLimiter = ({ skip = () => process.env.NODE_ENV === "test" } = {}) =>
+  rateLimit({
+    windowMs: 60 * 60 * 1000, // 1 hour
+    max: 5,
+    message: {
+      success: false,
+      error: "Too many password reset requests, please try again later",
+      retryAfter: "1 hour",
+    },
+    statusCode: 429,
+    standardHeaders: true,
+    legacyHeaders: false,
+    keyGenerator: (req) => `email:${String(req.body?.email ?? "").trim().toLowerCase()}`,
+    skip,
+  });
+
+export const forgotPasswordLimiter = createForgotPasswordLimiter();
