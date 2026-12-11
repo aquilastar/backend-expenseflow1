@@ -42,9 +42,8 @@ export const getCompany = catchAsync(async (req, res, next) => {
 
 // POST /api/companies
 export const createCompany = catchAsync(async (req, res, next) => {
-  const { name, industry, currency, description, logo, email, phone, website, address } = req.body;
+  const { name, industry, currency, description, logo, email, phone, website, address } = req.validated.body;
 
-  if (!name || !industry) return next(new AppError("Company name and industry are required", 400));
   if (req.user.companyId) return next(new AppError("You already have a company", 400));
 
   const company = await Company.create({
@@ -87,7 +86,7 @@ export const updateCompany = catchAsync(async (req, res, next) => {
 
   if (!req.user.canManageCompany(id)) return next(new AppError("You can only update your own company", 403));
 
-  const { name, industry, currency, description, logo, email, phone, website, address, taxId, registrationNumber, fiscalYearStart, settings, isActive } = req.body;
+  const { name, industry, currency, description, logo, email, phone, website, address, taxId, registrationNumber, fiscalYearStart, settings, isActive } = req.validated.body;
 
   const company = await Company.findById(id);
   if (!company) return next(new AppError("Company not found", 404));

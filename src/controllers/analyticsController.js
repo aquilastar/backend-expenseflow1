@@ -1,71 +1,46 @@
 // backend/src/controllers/analyticsController.js
-import Expense from "../models/expense.js";
 import Budget from "../models/budget.js";
 import catchAsync from "../utils/catchAsync.js";
+import { categoryTotals, monthlyTotals, userTotals } from "../services/analytics.js";
 
-// ✅ M8 FIX: Dynamic category validation from schema (single source of truth)
-function getValidCategories() {
-  try {
-    const budgetSchema = Budget.schema;
-    const categoryPath = budgetSchema.path("category");
-    if (categoryPath && categoryPath.enumValues) {
-      return categoryPath.enumValues;
-    }
-    return [
-      "Office Supplies","Software","Hardware","Travel","Meals & Entertainment",
-      "Marketing","Utilities","Rent","Salaries","Consulting","Insurance",
-      "Training","Maintenance","Shipping","Advertising","Legal","Taxes","Other",
-    ];
-  } catch (error) {
-    console.warn("⚠️ Could not fetch category enum from schema:", error.message);
-    return [
-      "Office Supplies","Software","Hardware","Travel","Meals & Entertainment",
-      "Marketing","Utilities","Rent","Salaries","Consulting","Insurance",
-      "Training","Maintenance","Shipping","Advertising","Legal","Taxes","Other",
-    ];
-  }
-}
+const round2 = (n) => Math.round(n * 100) / 100;
+
+// `months` is validated by analyticsQuery (integer 1–36); each endpoint has its own default
+const dateRange = (req, defaultMonths) => {
+  const months = req.validated?.query?.months ?? defaultMonths;
+  const endDate = new Date();
+  const startDate = new Date();
+  startDate.setMonth(startDate.getMonth() - months);
+  return { months, startDate, endDate };
+};
 
 // GET /api/analytics/overview
 export const getOverview = catchAsync(async (req, res) => {
-  const { months = 3 } = req.query;
-
   if (!req.user.companyId) {
     return res.json({ success: true, data: { totalSpent: 0, totalExpenses: 0, monthlyAverage: 0, totalBudget: 0 } });
   }
 
-  const endDate = new Date();
-  const startDate = new Date();
-  startDate.setMonth(startDate.getMonth() - parseInt(months));
+  const { months, startDate, endDate } = dateRange(req, 3);
 
-  const expenses = await Expense.findByCompany(req.user.companyId, { startDate, endDate });
+  const [categories, budgets] = await Promise.all([
+    categoryTotals(req.user.companyId, startDate, endDate),
+    Budget.findByCompany(req.user.companyId, true),
+  ]);
 
-  const totalSpent = expenses.reduce((sum, e) => sum + e.amount, 0);
-  const totalExpenses = expenses.length;
-  const monthlyAverage = totalSpent / parseInt(months);
-
-  const categoryTotals = expenses.reduce((acc, expense) => {
-    acc[expense.category] = (acc[expense.category] || 0) + expense.amount;
-    return acc;
-  }, {});
-
-  const topCategory = Object.entries(categoryTotals).reduce(
-    (max, [category, amount]) => (amount > max.amount ? { category, amount } : max),
-    { category: "", amount: 0 }
-  );
-
-  const budgets = await Budget.findByCompany(req.user.companyId, true);
+  const totalSpent = categories.reduce((sum, c) => sum + c.amount, 0);
+  const totalExpenses = categories.reduce((sum, c) => sum + c.count, 0);
+  const top = categories[0] || { _id: "", amount: 0 }; // sorted by amount desc
   const totalBudget = budgets.reduce((sum, b) => sum + b.amount, 0);
 
   res.json({
     success: true,
     data: {
-      totalSpent: Math.round(totalSpent * 100) / 100,
+      totalSpent: round2(totalSpent),
       totalExpenses,
-      monthlyAverage: Math.round(monthlyAverage * 100) / 100,
-      topCategory: topCategory.category || "N/A",
-      topCategoryAmount: Math.round(topCategory.amount * 100) / 100,
-      totalBudget: Math.round(totalBudget * 100) / 100,
+      monthlyAverage: round2(totalSpent / months),
+      topCategory: top._id || "N/A",
+      topCategoryAmount: round2(top.amount),
+      totalBudget: round2(totalBudget),
       budgetUtilization: totalBudget > 0 ? Math.round((totalSpent / totalBudget) * 10000) / 100 : 0,
       dateRange: {
         start: startDate.toISOString().split("T")[0],
@@ -77,98 +52,63 @@ export const getOverview = catchAsync(async (req, res) => {
 
 // GET /api/analytics/categories
 export const getCategoryBreakdown = catchAsync(async (req, res) => {
-  const { months = 3 } = req.query;
-
   if (!req.user.companyId) {
     return res.json({ success: true, data: [], totalSpent: 0 });
   }
 
-  const endDate = new Date();
-  const startDate = new Date();
-  startDate.setMonth(startDate.getMonth() - parseInt(months));
+  const { startDate, endDate } = dateRange(req, 3);
+  const categories = await categoryTotals(req.user.companyId, startDate, endDate);
 
-  const expenses = await Expense.findByCompany(req.user.companyId, { startDate, endDate });
+  const totalSpent = categories.reduce((sum, c) => sum + c.amount, 0);
 
-  const categoryData = expenses.reduce((acc, expense) => {
-    if (!acc[expense.category]) acc[expense.category] = { amount: 0, count: 0 };
-    acc[expense.category].amount += expense.amount;
-    acc[expense.category].count += 1;
-    return acc;
-  }, {});
+  const result = categories.map((c) => ({
+    category: c._id,
+    amount: round2(c.amount),
+    count: c.count,
+    percentage: totalSpent > 0 ? Math.round((c.amount / totalSpent) * 10000) / 100 : 0,
+    average: round2(c.amount / c.count),
+  }));
 
-  const totalSpent = expenses.reduce((sum, e) => sum + e.amount, 0);
-
-  const result = Object.entries(categoryData)
-    .map(([category, data]) => ({
-      category,
-      amount: Math.round(data.amount * 100) / 100,
-      count: data.count,
-      percentage: totalSpent > 0 ? Math.round((data.amount / totalSpent) * 10000) / 100 : 0,
-      average: Math.round((data.amount / data.count) * 100) / 100,
-    }))
-    .sort((a, b) => b.amount - a.amount);
-
-  res.json({ success: true, data: result, totalSpent: Math.round(totalSpent * 100) / 100 });
+  res.json({ success: true, data: result, totalSpent: round2(totalSpent) });
 });
 
 // GET /api/analytics/trends
 export const getTrends = catchAsync(async (req, res) => {
-  const { months = 6 } = req.query;
-
   if (!req.user.companyId) {
     return res.json({ success: true, data: [] });
   }
 
-  const endDate = new Date();
-  const startDate = new Date();
-  startDate.setMonth(startDate.getMonth() - parseInt(months));
+  const { months, startDate, endDate } = dateRange(req, 6);
+  const monthly = await monthlyTotals(req.user.companyId, startDate, endDate);
 
-  const expenses = await Expense.findByCompany(req.user.companyId, { startDate, endDate });
-
-  const monthlyData = {};
-
-  expenses.forEach((expense) => {
-    const date = new Date(expense.date);
-    const monthKey = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
-    const monthName = date.toLocaleDateString("en-US", { month: "short", year: "numeric" });
-
-    if (!monthlyData[monthKey]) {
-      monthlyData[monthKey] = { month: monthName, amount: 0, count: 0, monthKey };
-    }
-
-    monthlyData[monthKey].amount += expense.amount;
-    monthlyData[monthKey].count += 1;
+  const result = monthly.map((m) => {
+    const [year, month] = m._id.split("-").map(Number);
+    const monthName = new Date(Date.UTC(year, month - 1, 15)).toLocaleDateString("en-US", {
+      month: "short",
+      year: "numeric",
+      timeZone: "UTC",
+    });
+    return { month: monthName, amount: round2(m.amount), count: m.count, monthKey: m._id };
   });
 
-  const result = Object.values(monthlyData)
-    .sort((a, b) => a.monthKey.localeCompare(b.monthKey))
-    .map((item) => ({ ...item, amount: Math.round(item.amount * 100) / 100 }));
-
-  res.json({ success: true, data: result, months: parseInt(months) });
+  res.json({ success: true, data: result, months });
 });
 
 // GET /api/analytics/budget-vs-actual
 export const getBudgetVsActual = catchAsync(async (req, res) => {
-  const { months = 1 } = req.query;
-
   if (!req.user.companyId) {
     return res.json({ success: true, data: [] });
   }
 
-  const endDate = new Date();
-  const startDate = new Date();
-  startDate.setMonth(startDate.getMonth() - parseInt(months));
+  const { startDate, endDate } = dateRange(req, 1);
 
-  const [budgets, expenses] = await Promise.all([
+  const [budgets, categories] = await Promise.all([
     Budget.findByCompany(req.user.companyId, true),
-    Expense.findByCompany(req.user.companyId, { startDate, endDate }),
+    categoryTotals(req.user.companyId, startDate, endDate),
   ]);
   await Budget.attachSpending(budgets); // fresh `status` per budget
 
-  const categorySpending = expenses.reduce((acc, expense) => {
-    acc[expense.category] = (acc[expense.category] || 0) + expense.amount;
-    return acc;
-  }, {});
+  const categorySpending = Object.fromEntries(categories.map((c) => [c._id, c.amount]));
 
   const comparison = budgets.map((budget) => {
     const actualSpending = categorySpending[budget.category] || 0;
@@ -178,10 +118,10 @@ export const getBudgetVsActual = catchAsync(async (req, res) => {
     return {
       category: budget.category,
       budgetName: budget.name,
-      budgetAmount: Math.round(budget.amount * 100) / 100,
-      actualSpending: Math.round(actualSpending * 100) / 100,
-      variance: Math.round(variance * 100) / 100,
-      percentageUsed: Math.round(percentageUsed * 100) / 100,
+      budgetAmount: round2(budget.amount),
+      actualSpending: round2(actualSpending),
+      variance: round2(variance),
+      percentageUsed: round2(percentageUsed),
       status: budget.status,
       isOverBudget: actualSpending > budget.amount,
     };
@@ -192,70 +132,36 @@ export const getBudgetVsActual = catchAsync(async (req, res) => {
 
 // GET /api/analytics/user-performance
 export const getUserPerformance = catchAsync(async (req, res) => {
-  const { months = 3 } = req.query;
-
   if (!req.user.companyId) {
     return res.json({ success: true, data: [] });
   }
 
-  const endDate = new Date();
-  const startDate = new Date();
-  startDate.setMonth(startDate.getMonth() - parseInt(months));
+  const { startDate, endDate } = dateRange(req, 3);
+  const users = await userTotals(req.user.companyId, startDate, endDate);
 
-  const expenses = await Expense.findByCompany(req.user.companyId, { startDate, endDate })
-    .populate("userId", "firstName lastName email avatar");
-
-  const userPerformance = {};
-
-  expenses.forEach((expense) => {
-    const userId = expense.userId?._id?.toString();
-    if (!userId) return;
-
-    if (!userPerformance[userId]) {
-      userPerformance[userId] = {
-        user: {
-          id: expense.userId._id,
-          name: `${expense.userId.firstName} ${expense.userId.lastName}`,
-          email: expense.userId.email,
-          avatar: expense.userId.avatar,
-        },
-        totalSpent: 0,
-        expenseCount: 0,
-        categories: {},
-      };
-    }
-
-    userPerformance[userId].totalSpent += expense.amount;
-    userPerformance[userId].expenseCount += 1;
-
-    if (!userPerformance[userId].categories[expense.category]) {
-      userPerformance[userId].categories[expense.category] = 0;
-    }
-    userPerformance[userId].categories[expense.category] += expense.amount;
+  const result = users.map((u) => {
+    const byAmount = [...u.categories].sort((a, b) => b.amount - a.amount || a.category.localeCompare(b.category));
+    return {
+      user: {
+        id: u.user._id,
+        name: `${u.user.firstName} ${u.user.lastName}`,
+        email: u.user.email,
+        avatar: u.user.avatar,
+      },
+      totalSpent: round2(u.totalSpent),
+      expenseCount: u.expenseCount,
+      categories: Object.fromEntries(u.categories.map((c) => [c.category, c.amount])),
+      averageExpense: u.expenseCount > 0 ? round2(u.totalSpent / u.expenseCount) : 0,
+      topCategories: byAmount.slice(0, 3).map((c) => ({ category: c.category, amount: round2(c.amount) })),
+    };
   });
-
-  const result = Object.values(userPerformance)
-    .map((data) => {
-      const categories = Object.entries(data.categories)
-        .map(([category, amount]) => ({ category, amount }))
-        .sort((a, b) => b.amount - a.amount)
-        .slice(0, 3);
-
-      return {
-        ...data,
-        totalSpent: Math.round(data.totalSpent * 100) / 100,
-        averageExpense: data.expenseCount > 0 ? Math.round((data.totalSpent / data.expenseCount) * 100) / 100 : 0,
-        topCategories: categories.map((c) => ({ ...c, amount: Math.round(c.amount * 100) / 100 })),
-      };
-    })
-    .sort((a, b) => b.totalSpent - a.totalSpent);
 
   res.json({ success: true, data: result });
 });
 
 // GET /api/analytics/meta
 export const getAnalyticsMeta = catchAsync(async (req, res) => {
-  const validCategories = getValidCategories();
+  const validCategories = Budget.schema.path("category").enumValues;
 
   res.json({
     success: true,

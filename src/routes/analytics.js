@@ -1,6 +1,8 @@
 // backend/src/routes/analytics.js
 import express from "express";
 import protect from "../middleware/authMiddleware.js";
+import validate from "../middleware/validate.js";
+import { analyticsQuery } from "../validation/schemas.js";
 import { requirePermission, PERMISSIONS } from "../utils/roles.js";
 import {
   getOverview,
@@ -43,7 +45,7 @@ const router = express.Router();
  *       500:
  *         description: Internal server error
  */
-router.get("/overview", protect, requirePermission(PERMISSIONS.VIEW_ANALYTICS), getOverview);
+router.get("/overview", protect, requirePermission(PERMISSIONS.VIEW_ANALYTICS), validate({ query: analyticsQuery }), getOverview);
 
 /**
  * @swagger
@@ -67,7 +69,7 @@ router.get("/overview", protect, requirePermission(PERMISSIONS.VIEW_ANALYTICS), 
  *       500:
  *         description: Internal server error
  */
-router.get("/categories", protect, requirePermission(PERMISSIONS.VIEW_ANALYTICS), getCategoryBreakdown);
+router.get("/categories", protect, requirePermission(PERMISSIONS.VIEW_ANALYTICS), validate({ query: analyticsQuery }), getCategoryBreakdown);
 
 /**
  * @swagger
@@ -91,7 +93,7 @@ router.get("/categories", protect, requirePermission(PERMISSIONS.VIEW_ANALYTICS)
  *       500:
  *         description: Internal server error
  */
-router.get("/trends", protect, requirePermission(PERMISSIONS.VIEW_ANALYTICS), getTrends);
+router.get("/trends", protect, requirePermission(PERMISSIONS.VIEW_ANALYTICS), validate({ query: analyticsQuery }), getTrends);
 
 /**
  * @swagger
@@ -115,7 +117,7 @@ router.get("/trends", protect, requirePermission(PERMISSIONS.VIEW_ANALYTICS), ge
  *       500:
  *         description: Internal server error
  */
-router.get("/budget-vs-actual", protect, requirePermission(PERMISSIONS.VIEW_ANALYTICS), getBudgetVsActual);
+router.get("/budget-vs-actual", protect, requirePermission(PERMISSIONS.VIEW_ANALYTICS), validate({ query: analyticsQuery }), getBudgetVsActual);
 
 /**
  * @swagger
@@ -139,7 +141,7 @@ router.get("/budget-vs-actual", protect, requirePermission(PERMISSIONS.VIEW_ANAL
  *       500:
  *         description: Internal server error
  */
-router.get("/user-performance", protect, requirePermission(PERMISSIONS.VIEW_ANALYTICS), getUserPerformance);
+router.get("/user-performance", protect, requirePermission(PERMISSIONS.VIEW_ANALYTICS), validate({ query: analyticsQuery }), getUserPerformance);
 
 /**
  * @swagger

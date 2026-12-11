@@ -262,9 +262,11 @@ expenseSchema.index({ companyId: 1, date: -1 });
 expenseSchema.index({ companyId: 1, category: 1 });
 expenseSchema.index({ companyId: 1, department: 1, date: -1 });
 expenseSchema.index({ companyId: 1, department: 1, category: 1 });
-expenseSchema.index({ userId: 1, date: -1 });
 expenseSchema.index({ companyId: 1, userId: 1, date: -1 });
-expenseSchema.index({ companyId: 1, status: 1 });
+// Budget spending (Budget.attachSpending): equality, equality, range. Replaces the old
+// { companyId: 1, status: 1 } index, which is a prefix of this one.
+// { userId: 1, date: -1 } was dropped: every expense query is scoped by companyId.
+expenseSchema.index({ companyId: 1, status: 1, date: -1 });
 // Receipt ids are unique across all expenses. Partial so expenses without
 // (new-style) receipts don't all collide on a missing key.
 expenseSchema.index(
@@ -376,39 +378,6 @@ expenseSchema.statics.findByCompany = function (companyId, options = {}) {
   return this.find(query).sort({ date: -1, createdAt: -1 });
 };
 
-// Static method to get expenses by category for budget tracking
-expenseSchema.statics.getCategorySpending = async function (
-  companyId,
-  category,
-  startDate,
-  endDate,
-) {
-  const matchStage = {
-    companyId,
-    category,
-    status: { $in: ["approved", "paid"] },
-  };
-
-  if (startDate || endDate) {
-    matchStage.date = {};
-    if (startDate) matchStage.date.$gte = new Date(startDate);
-    if (endDate) matchStage.date.$lte = new Date(endDate);
-  }
-
-  const result = await this.aggregate([
-    { $match: matchStage },
-    {
-      $group: {
-        _id: null,
-        totalAmount: { $sum: "$amount" },
-        count: { $sum: 1 },
-      },
-    },
-  ]);
-
-  return result[0] || { totalAmount: 0, count: 0 };
-};
-
 // Instance methods
 
 /**
@@ -446,24 +415,6 @@ expenseSchema.methods.transitionTo = async function (nextStatus, actor) {
   }
 
   return updated;
-};
-
-expenseSchema.methods.duplicate = async function (newDate = new Date()) {
-  const duplicatedExpense = new this.constructor({
-    ...this.toObject(),
-    _id: undefined,
-    date: newDate,
-    status: "pending",
-    approvedBy: undefined,
-    approvedAt: undefined,
-    paidBy: undefined,
-    paidAt: undefined,
-    createdAt: undefined,
-    updatedAt: undefined,
-    receipts: [],
-  });
-
-  return duplicatedExpense.save();
 };
 
 /**

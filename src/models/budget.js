@@ -181,13 +181,23 @@ budgetSchema.statics.attachSpending = async function (budgets) {
       ];
     }
 
+    // Bound the scan to the budgets' combined date range so the first stage uses the
+    // { companyId: 1, status: 1, date: -1 } index (equality, equality, range)
+    // instead of reading every approved expense the company ever had.
+    const date = { $gte: new Date(Math.min(...companyBudgets.map((b) => b.startDate.getTime()))) };
+    if (companyBudgets.every((b) => b.endDate)) {
+      date.$lte = new Date(Math.max(...companyBudgets.map((b) => b.endDate.getTime())));
+    }
+
     const [totals] = await Expense.aggregate([
       {
         $match: {
           companyId: new mongoose.Types.ObjectId(companyId),
           status: { $in: SPENDING_STATUSES },
+          date,
         },
       },
+      { $project: { _id: 0, category: 1, date: 1, amount: 1 } },
       { $facet: facets },
     ]);
 

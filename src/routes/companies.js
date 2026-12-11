@@ -1,6 +1,8 @@
 // backend/src/routes/companies.js
 import express from "express";
 import protect from "../middleware/authMiddleware.js";
+import validate from "../middleware/validate.js";
+import { createCompanySchema, updateCompanySchema } from "../validation/schemas.js";
 import { requireAdmin } from "../utils/roles.js";
 import {
   getMyCompany,
@@ -76,7 +78,7 @@ router.get("/", protect, getMyCompany);
  *       500:
  *         description: Internal server error
  */
-router.post("/", protect, requireAdmin, createCompany);
+router.post("/", protect, requireAdmin, validate({ body: createCompanySchema }), createCompany);
 
 /**
  * @swagger
@@ -141,7 +143,7 @@ router.get("/:id", protect, getCompany);
  *       500:
  *         description: Internal server error
  */
-router.put("/:id", protect, requireAdmin, updateCompany);
+router.put("/:id", protect, requireAdmin, validate({ body: updateCompanySchema }), updateCompany);
 
 /**
  * @swagger

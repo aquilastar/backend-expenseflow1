@@ -23,9 +23,9 @@ const emailInvitation = async (invitation, token, inviter) => {
 
 // POST /api/invitations/send
 export const sendInvitation = catchAsync(async (req, res, next) => {
-  const { email, message } = req.body;
+  // Validated by sendInvitationSchema (normalized email, message <= 500 chars)
+  const { email, message } = req.validated.body;
 
-  if (!email || typeof email !== "string") return next(new AppError("Email is required", 400));
   if (!req.user.companyId) return next(new AppError("You must create a company first", 400));
 
   const existingUser = await User.findOne({ email: email.toLowerCase() });

@@ -36,11 +36,6 @@ const config = {
       process.env.MONGODB_HOST
         ? `mongodb+srv://${process.env.MONGODB_USER}:${process.env.MONGODB_PASS}@${process.env.MONGODB_HOST}/${process.env.MONGODB_DB || "expenseflow"}?retryWrites=true&w=majority`
         : null),
-    options: {
-      serverSelectionTimeoutMS: 5000,
-      maxPoolSize: 10,
-      minPoolSize: 2,
-    },
   },
 
   // Shorthand for compatibility
@@ -90,34 +85,11 @@ const config = {
     port: parseInt(process.env.SMTP_PORT) || 587,
     user: process.env.SMTP_USER,
     pass: process.env.SMTP_PASS,
-    password: process.env.SMTP_PASS, // Alias for compatibility
     fromName:
       process.env.SMTP_FROM_NAME || process.env.APP_NAME || "ExpenseFlow",
     fromEmail: process.env.SMTP_FROM_EMAIL || process.env.SMTP_USER,
     appName: process.env.APP_NAME || "ExpenseFlow",
     isConfigured: !!(process.env.SMTP_USER && process.env.SMTP_PASS),
-  },
-
-  // App configuration
-  app: {
-    name: process.env.APP_NAME || "ExpenseFlow",
-    version: process.env.APP_VERSION || "1.0.0",
-  },
-
-  // Rate limiting configuration
-  rateLimit: {
-    windowMs: parseInt(process.env.RATE_LIMIT_WINDOW_MS) || 15 * 60 * 1000,
-    max: parseInt(process.env.RATE_LIMIT_MAX) || 100,
-    loginMax: parseInt(process.env.LOGIN_RATE_LIMIT_MAX) || 5,
-    registerMax: parseInt(process.env.REGISTER_RATE_LIMIT_MAX) || 3,
-  },
-
-  // Security configuration
-  security: {
-    bcryptRounds: parseInt(process.env.BCRYPT_ROUNDS) || 12,
-    cookieSecret:
-      process.env.COOKIE_SECRET || "default-cookie-secret-change-in-production",
-    corsOrigin: process.env.CORS_ORIGIN || process.env.FRONTEND_URL || "*",
   },
 };
 
@@ -191,11 +163,3 @@ export function validateConfig() {
 
 // Export default config object
 export default config;
-
-// Export convenience getters
-export const getMongoUri = () => config.mongodb.uri;
-export const getJwtSecret = () => config.jwt.secret;
-export const getServerPort = () => config.server.port;
-export const getCorsOrigins = () => config.frontend.corsOrigins;
-export const isProduction = () => config.server.isProduction;
-export const isDevelopment = () => config.server.isDevelopment;

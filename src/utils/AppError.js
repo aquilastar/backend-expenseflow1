@@ -14,11 +14,13 @@ class AppError extends Error {
   /**
    * @param {string} message  - Human-readable error message sent to the client
    * @param {number} statusCode - HTTP status code (4xx or 5xx)
+   * @param {Array<{field: string, message: string}>} [errors] - Per-field details (validation)
    */
-  constructor(message, statusCode) {
+  constructor(message, statusCode, errors) {
     super(message);
 
     this.statusCode = statusCode;
+    if (errors) this.errors = errors;
     // 'fail' for client errors (4xx), 'error' for server errors (5xx)
     this.status = `${statusCode}`.startsWith("4") ? "fail" : "error";
     // Flag that marks this as a known, intentional error — not a bug

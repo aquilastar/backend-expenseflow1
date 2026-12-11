@@ -1,6 +1,8 @@
 // backend/src/routes/budgets.js
 import express from "express";
 import protect from "../middleware/authMiddleware.js";
+import validate from "../middleware/validate.js";
+import { createBudgetSchema, updateBudgetSchema } from "../validation/schemas.js";
 import { requirePermission, PERMISSIONS } from "../utils/roles.js";
 import {
   getBudgets,
@@ -154,7 +156,7 @@ router.get("/:id", protect, requirePermission(PERMISSIONS.VIEW_BUDGETS), getBudg
  *       500:
  *         description: Internal server error
  */
-router.post("/", protect, requirePermission(PERMISSIONS.SET_BUDGETS), createBudget);
+router.post("/", protect, requirePermission(PERMISSIONS.SET_BUDGETS), validate({ body: createBudgetSchema }), createBudget);
 
 /**
  * @swagger
@@ -191,7 +193,7 @@ router.post("/", protect, requirePermission(PERMISSIONS.SET_BUDGETS), createBudg
  *       500:
  *         description: Internal server error
  */
-router.put("/:id", protect, requirePermission(PERMISSIONS.SET_BUDGETS), updateBudget);
+router.put("/:id", protect, requirePermission(PERMISSIONS.SET_BUDGETS), validate({ body: updateBudgetSchema }), updateBudget);
 
 /**
  * @swagger

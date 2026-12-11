@@ -1,6 +1,8 @@
 // backend/src/routes/invitations.js
 import express from "express";
 import protect from "../middleware/authMiddleware.js";
+import validate from "../middleware/validate.js";
+import { sendInvitationSchema } from "../validation/schemas.js";
 import { requireAdmin } from "../utils/roles.js";
 import { strictLimiter } from "../middleware/rateLimiter.js";
 import {
@@ -51,7 +53,7 @@ const router = express.Router();
  *       500:
  *         description: Internal server error
  */
-router.post("/send", protect, requireAdmin, sendInvitation);
+router.post("/send", protect, requireAdmin, validate({ body: sendInvitationSchema }), sendInvitation);
 
 /**
  * @swagger

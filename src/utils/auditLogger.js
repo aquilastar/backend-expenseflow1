@@ -192,16 +192,6 @@ export const auditLogger = {
       details: { changes },
     }),
 
-  userDeleted: (userId, adminId, companyId = null) =>
-    logAction({
-      action: "DELETE",
-      entity: "User",
-      entityId: userId,
-      userId: adminId,
-      companyId,
-      details: {},
-    }),
-
   // Company actions
   companyCreated: (companyId, userId, companyDetails) =>
     logAction({
@@ -221,16 +211,6 @@ export const auditLogger = {
       userId,
       companyId,
       details: { changes },
-    }),
-
-  companyDeleted: (companyId, userId) =>
-    logAction({
-      action: "DELETE",
-      entity: "Company",
-      entityId: companyId,
-      userId,
-      companyId,
-      details: {},
     }),
 
   // Expense actions
@@ -359,40 +339,8 @@ export const auditLogger = {
       userAgent,
     }),
 
-  logout: (userId) =>
-    logAction({
-      action: "LOGOUT",
-      entity: "System",
-      entityId: userId,
-      userId,
-      details: {},
-    }),
-
-  permissionChange: (userId, adminId, changes, companyId = null) =>
-    logAction({
-      action: "PERMISSION_CHANGE",
-      entity: "User",
-      entityId: userId,
-      userId: adminId,
-      companyId,
-      details: { changes },
-    }),
-};
-
-/**
- * Get audit queue status for monitoring
- */
-export const getAuditQueueStatus = () => {
-  return auditQueue.getStatus();
 };
 
 // ✅ FIXED M7: Removed withAuditLog middleware (was unused and had async issues)
 // This middleware is not used in any routes and can cause response timing problems
 // Use explicit auditLogger calls in route handlers instead
-
-export default {
-  logAction,
-  auditLogger,
-  getAuditQueueStatus,
-  auditQueue,
-};

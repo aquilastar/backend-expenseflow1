@@ -47,6 +47,37 @@ if (process.env.SMTP_USER && process.env.SMTP_PASS) {
  * @param {string} options.text - Plain text content
  * @returns {Promise<{success: boolean, messageId?: string, message?: string}>}
  */
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+// Header values must be a single line: CR/LF would let content inject headers
+const singleLine = (value) => String(value ?? "").replace(/[\r\n]+/g, " ").trim();
+
+/**
+ * Build the nodemailer message. The sender is always the fixed system address
+ * from env (SMTP_USER) — callers cannot set `from`, `replyTo` or other headers.
+ * @returns {{ok: true, message: Object} | {ok: false, error: string}}
+ */
+export const buildMailOptions = (options) => {
+  const to = singleLine(options.to);
+  if (!EMAIL_RE.test(to)) return { ok: false, error: "Invalid email address" };
+
+  const sender = process.env.SMTP_USER;
+  if (!EMAIL_RE.test(sender || "")) return { ok: false, error: "Invalid sender email" };
+
+  const appName = singleLine(process.env.APP_NAME || "ExpenseFlow").replace(/"/g, "");
+
+  return {
+    ok: true,
+    message: {
+      from: `"${appName}" <${sender}>`,
+      to,
+      subject: singleLine(options.subject),
+      html: options.html,
+      text: options.text,
+    },
+  };
+};
+
 export const sendEmail = async (options) => {
   if (!isEmailConfigured) {
     console.warn("⚠️ Email not configured, skipping email send");
@@ -54,30 +85,20 @@ export const sendEmail = async (options) => {
   }
 
   // ✅ FIXED Mi5: Validate email format before sending
-  const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-  if (!emailRegex.test(options.to)) {
-    console.error(`❌ Invalid recipient email format: ${options.to}`);
-    return { success: false, error: "Invalid email address" };
-  }
-
-  if (!emailRegex.test(process.env.SMTP_USER)) {
-    console.error(`❌ Invalid sender email format: ${process.env.SMTP_USER}`);
-    return { success: false, error: "Invalid sender email" };
+  const built = buildMailOptions(options);
+  if (!built.ok) {
+    // No addresses in logs (PII)
+    console.error(`❌ Email not sent: ${built.error}`);
+    return { success: false, error: built.error };
   }
 
   try {
-    const info = await transporter.sendMail({
-      from: `"${process.env.APP_NAME || "ExpenseFlow"}" <${process.env.SMTP_USER}>`,
-      to: options.to,
-      subject: options.subject,
-      html: options.html,
-      text: options.text,
-    });
+    const info = await transporter.sendMail(built.message);
 
-    console.log(`✅ Email sent to ${options.to}: ${options.subject}`);
+    console.log(`✅ Email sent: ${built.message.subject}`);
     return { success: true, messageId: info.messageId };
   } catch (error) {
-    console.error("❌ Email send error:", error);
+    console.error("❌ Email send error:", error.message);
     return { success: false, error: error.message };
   }
 };

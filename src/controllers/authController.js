@@ -15,24 +15,12 @@ const generateToken = (user) =>
     expiresIn: config.jwt.expiresIn,
   });
 
-const validatePassword = (password) => {
-  if (!password || typeof password !== "string") return "Password is required";
-  if (password.length < 8) return "Password must be at least 8 characters";
-  if (!/[A-Za-z]/.test(password)) return "Password must contain at least one letter";
-  if (!/[0-9]/.test(password)) return "Password must contain at least one number";
-  return null;
-};
+// Request bodies are validated by Zod at the route (src/validation/schemas.js):
+// required fields, types and password rules are guaranteed in req.validated.body.
 
 // POST /api/auth/register
 export const register = catchAsync(async (req, res, next) => {
-  const { email, password, firstName, lastName, phone, registerAsAdmin, invitationToken } = req.body;
-
-  if (!email || !password || !firstName || !lastName) {
-    return next(new AppError("Email, password, first name, and last name are required", 400));
-  }
-
-  const passwordError = validatePassword(password);
-  if (passwordError) return next(new AppError(passwordError, 400));
+  const { email, password, firstName, lastName, phone, registerAsAdmin, invitationToken } = req.validated.body;
 
   const existingUser = await User.findOne({ email: email.toLowerCase() });
   if (existingUser) return next(new AppError("User already exists", 400));
@@ -44,10 +32,6 @@ export const register = catchAsync(async (req, res, next) => {
   if (registerAsAdmin) role = "admin";
 
   if (invitationToken) {
-    if (typeof invitationToken !== "string") {
-      return next(new AppError("Invalid or expired invitation", 400));
-    }
-
     // Looked up by hash; raw tokens are never stored
     invitation = await Invitation.findActiveByToken(invitationToken);
 
@@ -103,9 +87,7 @@ export const register = catchAsync(async (req, res, next) => {
 
 // POST /api/auth/login
 export const login = catchAsync(async (req, res, next) => {
-  const { email, password } = req.body;
-
-  if (!email || !password) return next(new AppError("Email and password are required", 400));
+  const { email, password } = req.validated.body;
 
   const user = await User.findOne({ email: email.toLowerCase() });
   if (!user) return next(new AppError("Invalid email or password", 401));
@@ -137,7 +119,7 @@ export const getProfile = catchAsync(async (req, res, next) => {
 
 // PUT /api/auth/profile
 export const updateProfile = catchAsync(async (req, res, next) => {
-  const { firstName, lastName, phone, preferences, avatar } = req.body;
+  const { firstName, lastName, phone, preferences, avatar } = req.validated.body;
 
   const user = await User.findById(req.user._id);
   if (!user) return next(new AppError("User not found", 404));
@@ -163,14 +145,7 @@ export const updateProfile = catchAsync(async (req, res, next) => {
 
 // PUT /api/auth/password
 export const changePassword = catchAsync(async (req, res, next) => {
-  const { currentPassword, newPassword } = req.body;
-
-  if (typeof currentPassword !== "string" || !currentPassword || !newPassword) {
-    return next(new AppError("Current password and new password are required", 400));
-  }
-
-  const passwordError = validatePassword(newPassword);
-  if (passwordError) return next(new AppError(passwordError, 400));
+  const { currentPassword, newPassword } = req.validated.body;
 
   const user = await User.findById(req.user._id);
   if (!user) return next(new AppError("User not found", 404));
@@ -198,10 +173,7 @@ export const changePassword = catchAsync(async (req, res, next) => {
 
 // PUT /api/auth/users/:userId/password  (admin resets a member's password)
 export const adminResetPassword = catchAsync(async (req, res, next) => {
-  const { newPassword } = req.body;
-
-  const passwordError = validatePassword(newPassword);
-  if (passwordError) return next(new AppError(passwordError, 400));
+  const { newPassword } = req.validated.body;
 
   if (req.params.userId === req.user._id.toString()) {
     return next(new AppError("Use PUT /api/auth/password to change your own password", 400));

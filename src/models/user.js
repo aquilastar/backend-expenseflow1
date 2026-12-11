@@ -132,10 +132,6 @@ userSchema.methods.isAdmin = function () {
   return this.globalRole === "admin";
 };
 
-userSchema.methods.isManager = function () {
-  return this.globalRole === "manager";
-};
-
 userSchema.methods.canAccessCompany = function (companyId) {
   if (!companyId || !this.companyId) return false;
   return this.companyId.toString() === companyId.toString();
@@ -144,10 +140,6 @@ userSchema.methods.canAccessCompany = function (companyId) {
 userSchema.methods.canManageCompany = function (companyId) {
   if (!this.isAdmin()) return false;
   return this.canAccessCompany(companyId);
-};
-
-userSchema.methods.canInviteManagers = function (companyId) {
-  return this.canManageCompany(companyId);
 };
 
 userSchema.methods.assignToCompany = async function (companyId) {
@@ -211,20 +203,6 @@ userSchema.methods.toSafeObject = function () {
   };
 };
 
-// Static methods
-userSchema.statics.findByEmail = function (email) {
-  if (!email) return null;
-  return this.findOne({ email: email.toLowerCase().trim() });
-};
-
-userSchema.statics.emailExists = async function (email) {
-  if (!email) return false;
-  const count = await this.countDocuments({
-    email: email.toLowerCase().trim(),
-  });
-  return count > 0;
-};
-
 userSchema.statics.findByCompany = function (companyId) {
   if (!companyId) return [];
   return this.find({ companyId }).select("-password");
@@ -235,23 +213,6 @@ userSchema.statics.findManagersByCompany = function (companyId) {
   return this.find({
     companyId,
     globalRole: "manager",
-  }).select("-password");
-};
-
-userSchema.statics.findAdminByCompany = function (companyId) {
-  if (!companyId) return null;
-  return this.findOne({
-    companyId,
-    globalRole: "admin",
-  }).select("-password");
-};
-
-// ✅ ADDED: Static method to find active users
-userSchema.statics.findActiveUsers = function (companyId) {
-  if (!companyId) return [];
-  return this.find({
-    companyId,
-    isActive: true,
   }).select("-password");
 };
 

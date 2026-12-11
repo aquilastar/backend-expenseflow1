@@ -1,6 +1,8 @@
 // backend/src/routes/auth.js
 import express from "express";
 import protect from "../middleware/authMiddleware.js";
+import validate from "../middleware/validate.js";
+import { registerSchema, loginSchema, updateProfileSchema, changePasswordSchema, adminResetPasswordParams, adminResetPasswordSchema } from "../validation/schemas.js";
 import { loginLimiter, registerLimiter } from "../middleware/rateLimiter.js";
 import { requireAdmin } from "../utils/roles.js";
 import {
@@ -51,7 +53,7 @@ const router = express.Router();
  *       500:
  *         description: Internal server error
  */
-router.post("/register", registerLimiter, register);
+router.post("/register", registerLimiter, validate({ body: registerSchema }), register);
 
 /**
  * @swagger
@@ -80,7 +82,7 @@ router.post("/register", registerLimiter, register);
  *       500:
  *         description: Internal server error
  */
-router.post("/login", loginLimiter, login);
+router.post("/login", loginLimiter, validate({ body: loginSchema }), login);
 
 /**
  * @swagger
@@ -135,7 +137,7 @@ router.get("/profile", protect, getProfile);
  *       500:
  *         description: Internal server error
  */
-router.put("/profile", protect, updateProfile);
+router.put("/profile", protect, validate({ body: updateProfileSchema }), updateProfile);
 
 /**
  * @swagger
@@ -167,7 +169,7 @@ router.put("/profile", protect, updateProfile);
  *       500:
  *         description: Internal server error
  */
-router.put("/password", protect, changePassword);
+router.put("/password", protect, validate({ body: changePasswordSchema }), changePassword);
 
 /**
  * @swagger
@@ -201,6 +203,6 @@ router.put("/password", protect, changePassword);
  *       404:
  *         description: User not found
  */
-router.put("/users/:userId/password", protect, requireAdmin, adminResetPassword);
+router.put("/users/:userId/password", protect, requireAdmin, validate({ params: adminResetPasswordParams, body: adminResetPasswordSchema }), adminResetPassword);
 
 export default router;

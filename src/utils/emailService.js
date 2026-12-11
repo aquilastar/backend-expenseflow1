@@ -16,11 +16,12 @@ export const sendExpenseApprovedEmail = async (expense, approver, submitter) => 
     const result = await sendEmail({
       to: submitter.email,
       subject: emailData.subject,
-      html: emailData.html
+      html: emailData.html,
+      text: emailData.text
     });
 
     if (result.success) {
-      console.log(`✅ Expense approved email sent to ${submitter.email}`);
+      console.log(`✅ Expense approved email sent`);
     }
 
     return result;
@@ -45,11 +46,12 @@ export const sendExpenseRejectedEmail = async (expense, submitter, reason) => {
     const result = await sendEmail({
       to: submitter.email,
       subject: emailData.subject,
-      html: emailData.html
+      html: emailData.html,
+      text: emailData.text
     });
 
     if (result.success) {
-      console.log(`✅ Expense rejected email sent to ${submitter.email}`);
+      console.log(`✅ Expense rejected email sent`);
     }
 
     return result;
@@ -77,7 +79,8 @@ export const sendBudgetAlertEmail = async (budget, users, type) => {
       sendEmail({
         to: user.email,
         subject: emailData.subject,
-        html: emailData.html
+        html: emailData.html,
+        text: emailData.text
       })
     );
 
@@ -109,45 +112,17 @@ export const sendInvitationEmail = async (email, token, inviterName, companyName
     const result = await sendEmail({
       to: email,
       subject: emailData.subject,
-      html: emailData.html
+      html: emailData.html,
+      text: emailData.text
     });
 
     if (result.success) {
-      console.log(`✅ Invitation email sent to ${email}`);
+      console.log(`✅ Invitation email sent`);
     }
 
     return result;
   } catch (error) {
     console.error('❌ Failed to send invitation email:', error);
-    return { success: false, error: error.message };
-  }
-};
-
-/**
- * Send weekly digest email
- */
-export const sendWeeklyDigestEmail = async (user, stats) => {
-  if (!isEmailEnabled()) {
-    console.warn('⚠️ Email not configured, skipping weekly digest email');
-    return { success: false, message: 'Email not configured' };
-  }
-
-  try {
-    const emailData = emailTemplates.weeklyDigestEmail(user, stats);
-
-    const result = await sendEmail({
-      to: user.email,
-      subject: emailData.subject,
-      html: emailData.html
-    });
-
-    if (result.success) {
-      console.log(`✅ Weekly digest email sent to ${user.email}`);
-    }
-
-    return result;
-  } catch (error) {
-    console.error('❌ Failed to send weekly digest email:', error);
     return { success: false, error: error.message };
   }
 };

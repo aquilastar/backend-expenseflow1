@@ -8,14 +8,17 @@ import config from "../config/env.js";
 const mapError = (err) => {
   // Operational errors: known, intentional (thrown via AppError, incl. CORS rejections)
   if (err.isOperational) {
-    return { statusCode: err.statusCode, message: err.message };
+    return {
+      statusCode: err.statusCode,
+      message: err.message,
+      ...(err.errors && { extra: { errors: err.errors } }),
+    };
   }
 
-  // Mongoose schema validation failed → 400 with one message per field
+  // Mongoose schema validation failed → 400 with the same
+  // `errors: [{ field, message }]` shape as request validation (middleware/validate.js)
   if (err.name === "ValidationError" && err.errors) {
-    const errors = Object.fromEntries(
-      Object.entries(err.errors).map(([field, e]) => [field, e.message]),
-    );
+    const errors = Object.entries(err.errors).map(([field, e]) => ({ field, message: e.message }));
     return { statusCode: 400, message: "Validation failed", extra: { errors } };
   }
 

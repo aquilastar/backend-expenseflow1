@@ -73,55 +73,6 @@ auditLogSchema.index({ entity: 1, entityId: 1 });
 auditLogSchema.index({ action: 1, timestamp: -1 });
 auditLogSchema.index({ timestamp: -1 });
 
-// Static methods
-auditLogSchema.statics.log = async function (data) {
-  try {
-    const log = await this.create({
-      action: data.action,
-      entity: data.entity,
-      entityId: data.entityId || null,
-      userId: data.userId,
-      companyId: data.companyId || null,
-      details: data.details || {},
-      ipAddress: data.ipAddress || null,
-      userAgent: data.userAgent || null,
-      timestamp: new Date(),
-    });
-    return log;
-  } catch (error) {
-    console.error("Audit log error:", error);
-    return null;
-  }
-};
-
-auditLogSchema.statics.findByUser = function (userId, limit = 50) {
-  return this.find({ userId })
-    .sort({ timestamp: -1 })
-    .limit(limit)
-    .populate("userId", "firstName lastName email");
-};
-
-auditLogSchema.statics.findByCompany = function (companyId, limit = 100) {
-  return this.find({ companyId })
-    .sort({ timestamp: -1 })
-    .limit(limit)
-    .populate("userId", "firstName lastName email");
-};
-
-auditLogSchema.statics.findByEntity = function (entity, entityId, limit = 50) {
-  return this.find({ entity, entityId })
-    .sort({ timestamp: -1 })
-    .limit(limit)
-    .populate("userId", "firstName lastName email");
-};
-
-auditLogSchema.statics.findRecent = function (limit = 100) {
-  return this.find({})
-    .sort({ timestamp: -1 })
-    .limit(limit)
-    .populate("userId", "firstName lastName email");
-};
-
 const AuditLog = mongoose.model("AuditLog", auditLogSchema);
 
 export default AuditLog;

@@ -46,8 +46,8 @@ describe("Global error handler mapping", () => {
 
     expect(res.status).toBe(400);
     expect(res.body.error).toBe("Validation failed");
-    expect(Object.keys(res.body.errors).sort()).toEqual(["firstName", "lastName", "password"]);
-    expect(res.body.errors.password).toMatch(/required/);
+    expect(res.body.errors.map((e) => e.field).sort()).toEqual(["firstName", "lastName", "password"]);
+    expect(res.body.errors.find((e) => e.field === "password").message).toMatch(/required/);
   });
 
   it("maps a Mongoose CastError to 400 without a stack", async () => {

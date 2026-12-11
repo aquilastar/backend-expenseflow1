@@ -131,25 +131,8 @@ companySchema.methods.removeManager = async function (managerId) {
   return this.save();
 };
 
-companySchema.methods.isManager = function (userId) {
-  return this.managerIds.some((id) => id.toString() === userId.toString());
-};
-
 companySchema.methods.isAdmin = function (userId) {
   return this.adminId.toString() === userId.toString();
-};
-
-companySchema.methods.hasAccess = function (userId) {
-  return this.isAdmin(userId) || this.isManager(userId);
-};
-
-// Static methods
-companySchema.statics.findByAdmin = function (adminId) {
-  return this.findOne({ adminId, isActive: true });
-};
-
-companySchema.statics.findActiveCompanies = function () {
-  return this.find({ isActive: true }).sort({ createdAt: -1 });
 };
 
 const Company = mongoose.model("Company", companySchema);

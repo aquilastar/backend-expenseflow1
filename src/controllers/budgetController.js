@@ -57,11 +57,10 @@ export const getBudget = catchAsync(async (req, res, next) => {
 
 // POST /api/budgets
 export const createBudget = catchAsync(async (req, res, next) => {
-  const { category, amount, period, startDate, endDate, name, description, warningThreshold } = req.body;
+  // Validated by createBudgetSchema (category enum, positive amount, endDate > startDate)
+  const { category, amount, period, startDate, endDate, name, description, warningThreshold } = req.validated.body;
 
-  if (!category || !amount) return next(new AppError("Category and amount are required", 400));
   if (!req.user.companyId) return next(new AppError("You must be assigned to a company", 400));
-  if (amount <= 0) return next(new AppError("Budget amount must be positive", 400));
 
   const budget = await Budget.create({
     companyId: req.user.companyId,
@@ -98,7 +97,7 @@ export const updateBudget = catchAsync(async (req, res, next) => {
   if (!budget) return next(new AppError("Budget not found", 404));
   if (!req.user.canAccessCompany(budget.companyId)) return next(new AppError("Access denied to this budget", 403));
 
-  const { category, amount, period, startDate, endDate, name, description, isActive, warningThreshold } = req.body;
+  const { category, amount, period, startDate, endDate, name, description, isActive, warningThreshold } = req.validated.body;
 
   const changes = {};
   if (category && category !== budget.category) { changes.category = { from: budget.category, to: category }; budget.category = category; }

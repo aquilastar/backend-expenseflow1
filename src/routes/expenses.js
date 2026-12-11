@@ -1,6 +1,8 @@
 // backend/src/routes/expenses.js
 import express from "express";
 import protect from "../middleware/authMiddleware.js";
+import validate from "../middleware/validate.js";
+import { createExpenseSchema, updateExpenseSchema, rejectExpenseSchema, listExpensesQuery } from "../validation/schemas.js";
 import { requirePermission, PERMISSIONS } from "../utils/roles.js";
 import uploadMiddleware from "../middleware/upload.js";
 import {
@@ -67,7 +69,7 @@ const router = express.Router();
  *       500:
  *         description: Internal server error
  */
-router.post("/", protect, requirePermission(PERMISSIONS.SUBMIT_EXPENSES), createExpense);
+router.post("/", protect, requirePermission(PERMISSIONS.SUBMIT_EXPENSES), validate({ body: createExpenseSchema }), createExpense);
 
 /**
  * @swagger
@@ -226,7 +228,7 @@ router.get("/summary/departments", protect, getDepartmentTotals);
  *       500:
  *         description: Internal server error
  */
-router.get("/", protect, requirePermission(PERMISSIONS.VIEW_ALL_EXPENSES), getExpenses);
+router.get("/", protect, requirePermission(PERMISSIONS.VIEW_ALL_EXPENSES), validate({ query: listExpensesQuery }), getExpenses);
 
 /**
  * @swagger
@@ -294,7 +296,7 @@ router.get("/:id", protect, getExpense);
  *       500:
  *         description: Internal server error
  */
-router.put("/:id", protect, requirePermission(PERMISSIONS.EDIT_EXPENSES), updateExpense);
+router.put("/:id", protect, requirePermission(PERMISSIONS.EDIT_EXPENSES), validate({ body: updateExpenseSchema }), updateExpense);
 
 /**
  * @swagger
@@ -382,7 +384,7 @@ router.post("/:id/approve", protect, requirePermission(PERMISSIONS.EDIT_EXPENSES
  *       500:
  *         description: Internal server error
  */
-router.post("/:id/reject", protect, requirePermission(PERMISSIONS.EDIT_EXPENSES), rejectExpense);
+router.post("/:id/reject", protect, requirePermission(PERMISSIONS.EDIT_EXPENSES), validate({ body: rejectExpenseSchema }), rejectExpense);
 
 /**
  * @swagger

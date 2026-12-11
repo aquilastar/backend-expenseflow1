@@ -4,8 +4,7 @@
  * `sanitizeFilter` rejects operator objects that reach a query).
  *
  * Security properties are asserted strictly (no token, no account, no leak).
- * Login still answers a stripped payload with a 500 instead of a 400 (the
- * controller calls `email.toLowerCase()` on `{}`); recorded with `it.failing`.
+ * Stripped payloads (`{ "$ne": null }` → `{}`) fail request validation → 400.
  */
 import { describe, it, expect, beforeEach } from "@jest/globals";
 import request from "supertest";
@@ -62,8 +61,8 @@ describe("NoSQL injection", () => {
       expect(res.body.token).toBeUndefined();
     });
 
-    // Known issue: the stripped payload becomes `{}`, `email.toLowerCase` throws → 500.
-    it.failing("answers an operator payload with 400 rather than 500", async () => {
+    // The stripped payload `{}` fails the login schema (email must be a string) → 400
+    it("answers an operator payload with 400", async () => {
       const res = await request(app)
         .post("/api/auth/login")
         .send({ email: { $ne: null }, password: TEST_PASSWORD });

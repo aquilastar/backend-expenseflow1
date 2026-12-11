@@ -70,26 +70,6 @@ export const isAdmin = (user) => {
   return user?.globalRole === ROLES.ADMIN;
 };
 
-export const isManager = (user) => {
-  return user?.globalRole === ROLES.MANAGER;
-};
-
-export const canManageCompany = (user, companyId) => {
-  if (!user || !companyId) return false;
-  if (!isAdmin(user)) return false;
-  return user.companyId?.toString() === companyId.toString();
-};
-
-export const canInviteManagers = (user, companyId) => {
-  return canManageCompany(user, companyId);
-};
-
-export const canAccessCompany = (user, companyId) => {
-  if (!user || !companyId) return false;
-  if (!user.companyId) return false;
-  return user.companyId.toString() === companyId.toString();
-};
-
 export const requirePermission = (permission) => {
   return (req, res, next) => {
     if (!req.user) {
@@ -129,92 +109,4 @@ export const requireAdmin = (req, res, next) => {
   }
 
   next();
-};
-
-export const requireManager = (req, res, next) => {
-  if (!req.user) {
-    return res.status(401).json({
-      success: false,
-      error: "Authentication required",
-    });
-  }
-
-  if (!isManager(req.user)) {
-    return res.status(403).json({
-      success: false,
-      error: "Manager access required",
-      userRole: req.user.globalRole,
-    });
-  }
-
-  next();
-};
-
-export const requireAdminOrManager = (req, res, next) => {
-  if (!req.user) {
-    return res.status(401).json({
-      success: false,
-      error: "Authentication required",
-    });
-  }
-
-  if (!isAdmin(req.user) && !isManager(req.user)) {
-    return res.status(403).json({
-      success: false,
-      error: "Admin or Manager access required",
-      userRole: req.user.globalRole,
-    });
-  }
-
-  next();
-};
-
-export const requireCompanyAccess = (req, res, next) => {
-  if (!req.user) {
-    return res.status(401).json({
-      success: false,
-      error: "Authentication required",
-    });
-  }
-
-  const companyId =
-    req.params.companyId ||
-    req.params.id ||
-    req.body.companyId ||
-    req.query.companyId;
-
-  if (!companyId) {
-    return res.status(400).json({
-      success: false,
-      error: "Company ID is required",
-    });
-  }
-
-  if (!canAccessCompany(req.user, companyId)) {
-    return res.status(403).json({
-      success: false,
-      error: "Access denied to this company",
-      userCompanyId: req.user.companyId,
-      requestedCompanyId: companyId,
-    });
-  }
-
-  req.companyId = companyId;
-  next();
-};
-
-export default {
-  ROLES,
-  PERMISSIONS,
-  hasPermission,
-  isAdmin,
-  isManager,
-  canManageCompany,
-  canInviteManagers,
-  canAccessCompany,
-  requirePermission,
-  requireAdmin,
-  requireManager,
-  requireAdminOrManager,
-  requireCompanyAccess,
 };

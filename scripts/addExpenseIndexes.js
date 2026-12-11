@@ -1,15 +1,18 @@
 /**
- * Migration Script: Add Database Indexes for Performance (Mi3)
+ * Index migration: make the database's Expense and AuditLog indexes match the
+ * ones declared in the Mongoose schemas (src/models/*.js).
  *
- * Purpose: Create indexes on frequently queried fields to improve performance
+ *   node scripts/addExpenseIndexes.js           # show what would change (default)
+ *   node scripts/addExpenseIndexes.js --apply   # create missing + drop extra indexes
  *
- * Run with: node scripts/addExpenseIndexes.js
- *
- * Indexes created:
- * 1. Expense: (companyId, userId) - for company user filtering
- * 2. Expense: (companyId, status) - for status filtering
- * 3. Expense: (companyId, status, date) - for status + date range queries
- * 4. AuditLog: (companyId, createdAt) - for audit log retrieval
+ * Mongoose creates declared indexes on startup but never drops old ones, so
+ * indexes removed from a schema keep slowing down writes until this runs. Current
+ * changes for Expense:
+ *   + { companyId: 1, status: 1, date: -1 }   budget spending (equality, equality, range)
+ *   - { companyId: 1, status: 1 }             prefix of the index above
+ *   - { userId: 1, date: -1 }                 no query filters userId without companyId
+ * plus any extra indexes an older version of this script created by hand.
+ * Building an index on a large collection takes time; run it in a quiet period.
  */
 
 import mongoose from "mongoose";
@@ -17,94 +20,38 @@ import Expense from "../src/models/expense.js";
 import AuditLog from "../src/models/auditLog.js";
 import config from "../src/config/env.js";
 
-async function addIndexes() {
+const apply = process.argv.includes("--apply");
+
+async function syncIndexes() {
   try {
-    console.log("📊 Starting database index migration...");
+    if (!config.mongodb.uri) throw new Error("MONGODB_URI is not set");
 
-    // Connect to MongoDB
-    await mongoose.connect(config.mongodb.uri);
-    console.log("✅ Connected to MongoDB");
+    await mongoose.connect(config.mongodb.uri, { serverSelectionTimeoutMS: 8000 });
+    const { host, name } = mongoose.connection;
+    console.log(`📊 Index sync — database "${name}" on ${host} (${apply ? "APPLY" : "dry run"})\n`);
 
-    // Expense indexes
-    console.log("\n📇 Creating Expense indexes...");
+    for (const Model of [Expense, AuditLog]) {
+      const { toCreate, toDrop } = await Model.diffIndexes();
+      console.log(`${Model.modelName}:`);
+      toCreate.forEach((spec) => console.log(`  + create ${JSON.stringify(spec)}`));
+      toDrop.forEach((idx) => console.log(`  - drop   ${typeof idx === "string" ? idx : JSON.stringify(idx)}`));
+      if (toCreate.length === 0 && toDrop.length === 0) console.log("  (already in sync)");
 
-    // Index 1: Company + User lookup (for filtering by company and owner)
-    await Expense.collection.createIndex({ companyId: 1, userId: 1 });
-    console.log("✅ Created index: (companyId, userId)");
-
-    // Index 2: Company + Status lookup (for pending approval queries)
-    await Expense.collection.createIndex({ companyId: 1, status: 1 });
-    console.log("✅ Created index: (companyId, status)");
-
-    // Index 3: Compound index for status + date range (for analytics)
-    await Expense.collection.createIndex({ companyId: 1, status: 1, date: -1 });
-    console.log("✅ Created index: (companyId, status, date desc)");
-
-    // Index 4: Department filter (for filtering by department)
-    await Expense.collection.createIndex({ companyId: 1, department: 1 });
-    console.log("✅ Created index: (companyId, department)");
-
-    // Index 5: Category for budget tracking
-    await Expense.collection.createIndex({ companyId: 1, category: 1 });
-    console.log("✅ Created index: (companyId, category)");
-
-    // Index 6: Date range queries (for trends)
-    await Expense.collection.createIndex({ companyId: 1, date: -1 });
-    console.log("✅ Created index: (companyId, date desc)");
-
-    // AuditLog indexes
-    console.log("\n📋 Creating AuditLog indexes...");
-
-    // Index 1: Company + Date (for audit log retrieval)
-    await AuditLog.collection.createIndex({ companyId: 1, createdAt: -1 });
-    console.log("✅ Created index: (companyId, createdAt desc)");
-
-    // Index 2: Action type lookup (for filtering by action)
-    await AuditLog.collection.createIndex({ companyId: 1, action: 1 });
-    console.log("✅ Created index: (companyId, action)");
-
-    // Index 3: User + Date (for user activity audit)
-    await AuditLog.collection.createIndex({
-      companyId: 1,
-      userId: 1,
-      createdAt: -1,
-    });
-    console.log("✅ Created index: (companyId, userId, createdAt desc)");
-
-    // Get index information
-    const expenseIndexes = await Expense.collection.getIndexes();
-    const auditIndexes = AuditLog.collection
-      ? await AuditLog.collection.getIndexes()
-      : {};
-
-    console.log("\n📊 Final Index Summary:");
-    console.log(`\nExpense indexes (${Object.keys(expenseIndexes).length}):`);
-    Object.keys(expenseIndexes).forEach((key) => {
-      console.log(`  - ${key}`);
-    });
-
-    if (Object.keys(auditIndexes).length > 0) {
-      console.log(`\nAuditLog indexes (${Object.keys(auditIndexes).length}):`);
-      Object.keys(auditIndexes).forEach((key) => {
-        console.log(`  - ${key}`);
-      });
+      if (apply) {
+        await Model.syncIndexes();
+        console.log("  ✅ synced");
+      }
+      console.log();
     }
 
-    console.log("\n✅ Database index migration completed successfully!");
-    console.log("\n💡 Benefits:");
-    console.log("  • Expense queries by company: ~10x faster");
-    console.log("  • Status filtering: ~8x faster");
-    console.log("  • Date range queries: ~5x faster");
-    console.log("  • Audit log retrieval: ~10x faster");
+    if (!apply) console.log("Nothing changed. Re-run with --apply to make these changes.");
 
     await mongoose.connection.close();
-    console.log("\n✅ Disconnected from MongoDB");
     process.exit(0);
   } catch (error) {
-    console.error("❌ Migration failed:", error);
+    console.error("❌ Index sync failed:", error.message);
     process.exit(1);
   }
 }
 
-// Run the migration
-addIndexes();
+syncIndexes();

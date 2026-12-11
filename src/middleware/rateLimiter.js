@@ -89,10 +89,3 @@ export const strictLimiter = rateLimit({
   },
   skip: (req) => process.env.NODE_ENV === "test",
 });
-
-export default {
-  loginLimiter,
-  registerLimiter,
-  apiLimiter,
-  strictLimiter,
-};

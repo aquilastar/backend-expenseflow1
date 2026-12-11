@@ -23,36 +23,19 @@ const getValidDepartments = () => {
   }
 };
 
-const validateDepartment = (dept) => {
-  if (!dept) return false;
-  return getValidDepartments().includes(dept);
-};
-
 // ─── Handlers ─────────────────────────────────────────────────────────────────
 
 // POST /api/expenses
 export const createExpense = catchAsync(async (req, res, next) => {
-  const { amount, category, department, description, date, vendor, paymentMethod, receiptUrl, notes } = req.body;
-
-  if (!amount || !category || !description || !department) {
-    return next(new AppError("Amount, category, description, and department are required", 400));
-  }
-
-  const parsedAmount = parseFloat(amount);
-  if (isNaN(parsedAmount) || parsedAmount <= 0) {
-    return next(new AppError("Amount must be a positive number", 400));
-  }
-
-  if (!validateDepartment(department)) {
-    return next(new AppError(`Invalid department value. Allowed: ${getValidDepartments().join(", ")}`, 400));
-  }
+  // Validated by createExpenseSchema (required fields, positive amount, enums)
+  const { amount, category, department, description, date, vendor, paymentMethod, receiptUrl, notes } = req.validated.body;
 
   if (!req.user.companyId) {
     return next(new AppError("You must be assigned to a company", 400));
   }
 
   const expense = await Expense.create({
-    amount: parsedAmount,
+    amount,
     category,
     department,
     description: sanitizeText(description),
@@ -154,19 +137,12 @@ export const getDepartmentTotals = catchAsync(async (req, res) => {
 
 // GET /api/expenses
 export const getExpenses = catchAsync(async (req, res, next) => {
-  const { category, department, startDate, endDate, status, page = 1, limit = 50 } = req.query;
+  // Validated by listExpensesQuery (enums, dates, page >= 1, 1 <= limit <= 500)
+  const { category, department, startDate, endDate, status, page: safePage, limit: safeLimit } = req.validated.query;
 
   if (!req.user.companyId) {
     return res.json({ success: true, expenses: [], count: 0, total: 0 });
   }
-
-  if (department && !validateDepartment(department)) {
-    return next(new AppError(`Invalid department value. Allowed: ${getValidDepartments().join(", ")}`, 400));
-  }
-
-  const MAX_PAGE_SIZE = 500;
-  const safePage = Math.max(1, parseInt(page) || 1);
-  const safeLimit = Math.min(parseInt(limit) || 50, MAX_PAGE_SIZE);
 
   const options = {
     ...(startDate && { startDate }),
@@ -219,7 +195,8 @@ export const updateExpense = catchAsync(async (req, res, next) => {
   if (!expense) return next(new AppError("Expense not found", 404));
   if (!req.user.canAccessCompany(expense.companyId)) return next(new AppError("Access denied to this expense", 403));
 
-  const { amount, category, department, description, date, vendor, paymentMethod, receiptUrl, notes, status } = req.body;
+  // Validated by updateExpenseSchema (all fields optional; amount positive, enums checked)
+  const { amount, category, department, description, date, vendor, paymentMethod, receiptUrl, notes, status } = req.validated.body;
 
   if (status !== undefined && status !== null) {
     return next(new AppError("Status changes require the approve, reject or mark-paid endpoints", 403));
@@ -227,19 +204,8 @@ export const updateExpense = catchAsync(async (req, res, next) => {
 
   assertEditable(expense);
 
-  if (department && !validateDepartment(department)) {
-    return next(new AppError(`Invalid department value. Allowed: ${getValidDepartments().join(", ")}`, 400));
-  }
-
-  if (amount !== undefined) {
-    const parsedAmount = parseFloat(amount);
-    if (isNaN(parsedAmount) || parsedAmount <= 0) {
-      return next(new AppError("Amount must be a positive number", 400));
-    }
-  }
-
   const changes = {};
-  if (amount !== undefined && parseFloat(amount) !== expense.amount) { const p = parseFloat(amount); changes.amount = { from: expense.amount, to: p }; expense.amount = p; }
+  if (amount !== undefined && amount !== expense.amount) { changes.amount = { from: expense.amount, to: amount }; expense.amount = amount; }
   if (category && category !== expense.category) { changes.category = { from: expense.category, to: category }; expense.category = category; }
   if (department && department !== expense.department) { changes.department = { from: expense.department, to: department }; expense.department = department; }
   if (description && description !== expense.description) { changes.description = { from: expense.description, to: sanitizeText(description) }; expense.description = sanitizeText(description); }
@@ -314,7 +280,7 @@ export const approveExpense = catchAsync(async (req, res, next) => {
 
 // POST /api/expenses/:id/reject
 export const rejectExpense = catchAsync(async (req, res, next) => {
-  const { reason } = req.body;
+  const { reason } = req.validated.body;
   const expense = await Expense.findById(req.params.id);
 
   if (!expense) return next(new AppError("Expense not found", 404));
