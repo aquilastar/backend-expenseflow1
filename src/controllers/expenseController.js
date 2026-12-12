@@ -305,12 +305,15 @@ export const rejectExpense = catchAsync(async (req, res, next) => {
   res.json({ success: true, message: "Expense rejected successfully", expense: rejected });
 });
 
-// POST /api/expenses/:id/mark-paid
+// POST /api/expenses/:id/pay
+// Same handler for POST /api/expenses/:id/mark-paid (kept for compatibility).
+// All rules live in expense.transitionTo(): approved → paid only (409 otherwise),
+// never by the submitter (403), atomic conditional update, sets paidBy/paidAt.
 export const markExpensePaid = catchAsync(async (req, res, next) => {
-  const expense = await Expense.findById(req.params.id);
+  // Scoped to the caller's company: another company's expense is simply "not found"
+  const expense = await Expense.findOne({ _id: req.params.id, companyId: req.user.companyId });
 
   if (!expense) return next(new AppError("Expense not found", 404));
-  if (!req.user.canAccessCompany(expense.companyId)) return next(new AppError("Access denied", 403));
 
   const paid = await expense.transitionTo("paid", req.user);
 

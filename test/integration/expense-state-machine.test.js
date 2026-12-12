@@ -185,7 +185,8 @@ describe("Expense state machine", () => {
         act("mark-paid", expense, b.admin),
       ]);
 
-      expect(results.map((r) => r.status)).toEqual([403, 403, 403]);
+      // approve/reject answer 403; pay looks up within the caller's company → 404
+      expect(results.map((r) => r.status)).toEqual([403, 403, 404]);
       expect(await statusOf(expense)).toBe("pending");
     });
   });

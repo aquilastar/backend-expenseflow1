@@ -388,9 +388,9 @@ router.post("/:id/reject", protect, requirePermission(PERMISSIONS.EDIT_EXPENSES)
 
 /**
  * @swagger
- * /api/expenses/{id}/mark-paid:
+ * /api/expenses/{id}/pay:
  *   post:
- *     summary: Mark an approved expense as paid (admin only)
+ *     summary: Mark an approved expense as paid (admin only). Also available as /{id}/mark-paid.
  *     tags: [Expenses]
  *     security:
  *       - BearerAuth: []
@@ -401,16 +401,20 @@ router.post("/:id/reject", protect, requirePermission(PERMISSIONS.EDIT_EXPENSES)
  *         schema: { type: string }
  *     responses:
  *       200:
- *         description: Expense marked as paid
+ *         description: Expense marked as paid (paidAt and paidBy set)
+ *       400:
+ *         description: Invalid expense id
  *       401:
  *         description: Not authenticated
  *       403:
- *         description: Not an admin, other company, or own expense
+ *         description: Not an admin, or the caller submitted this expense
  *       404:
- *         description: Expense not found
+ *         description: Expense not found (including other companies' expenses)
  *       409:
- *         description: Expense is not approved
+ *         description: Expense is not approved (pending, rejected or already paid)
  */
+router.post("/:id/pay", protect, requirePermission(PERMISSIONS.MARK_EXPENSES_PAID), markExpensePaid);
+// Original path, kept so existing clients keep working
 router.post("/:id/mark-paid", protect, requirePermission(PERMISSIONS.MARK_EXPENSES_PAID), markExpensePaid);
 
 /**
