@@ -19,6 +19,7 @@ import {
   approveExpense,
   rejectExpense,
   markExpensePaid,
+  stopRecurrence,
   uploadReceipts,
   deleteReceipt,
   getReceipt,
@@ -416,6 +417,27 @@ router.post("/:id/reject", protect, requirePermission(PERMISSIONS.EDIT_EXPENSES)
 router.post("/:id/pay", protect, requirePermission(PERMISSIONS.MARK_EXPENSES_PAID), markExpensePaid);
 // Original path, kept so existing clients keep working
 router.post("/:id/mark-paid", protect, requirePermission(PERMISSIONS.MARK_EXPENSES_PAID), markExpensePaid);
+
+/**
+ * @swagger
+ * /api/expenses/{id}/recurrence:
+ *   delete:
+ *     summary: Stop a recurring expense series (copies already created are kept)
+ *     tags: [Expenses]
+ *     security:
+ *       - BearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema: { type: string }
+ *     responses:
+ *       200:
+ *         description: Series stopped
+ *       404:
+ *         description: Expense not found (including other companies' expenses)
+ */
+router.delete("/:id/recurrence", protect, requirePermission(PERMISSIONS.EDIT_EXPENSES), stopRecurrence);
 
 /**
  * @swagger

@@ -5,6 +5,7 @@
 import { z } from "zod";
 import Expense from "../models/expense.js";
 import Budget from "../models/budget.js";
+import { RECURRENCE_INTERVALS } from "../utils/recurrence.js";
 
 const enumOf = (model, path) => model.schema.path(path).enumValues.filter((v) => v !== null);
 
@@ -98,7 +99,22 @@ const expenseFields = {
   notes: optionalText(1000),
 };
 
-export const createExpenseSchema = z.object(expenseFields);
+export const createExpenseSchema = z
+  .object({
+    ...expenseFields,
+    // Recurrence is set up at creation only (see src/services/recurringExpenses.js)
+    isRecurring: z.boolean().optional(),
+    recurrenceInterval: z.enum(RECURRENCE_INTERVALS).nullish(),
+    recurrenceEndDate: z.coerce.date().nullish(),
+  })
+  .refine((e) => !e.isRecurring || e.recurrenceInterval, {
+    message: "recurrenceInterval is required for a recurring expense",
+    path: ["recurrenceInterval"],
+  })
+  .refine((e) => !e.recurrenceEndDate || !e.date || e.recurrenceEndDate > e.date, {
+    message: "recurrenceEndDate must be after the expense date",
+    path: ["recurrenceEndDate"],
+  });
 
 export const updateExpenseSchema = z.object({
   ...z.object(expenseFields).partial().shape,
@@ -117,6 +133,7 @@ export const listExpensesQuery = z.object({
   status: z.enum(EXPENSE_STATUSES).optional(),
   startDate: z.coerce.date().optional(),
   endDate: z.coerce.date().optional(),
+  seriesId: objectId.optional(), // copies generated from one recurring expense
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(500).default(50),
 });

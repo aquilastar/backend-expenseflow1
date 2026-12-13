@@ -13,6 +13,7 @@ import {
   getManagers,
   getCompanyUsers,
   sendWeeklyDigestNow,
+  runRecurringExpensesNow,
 } from "../controllers/companyController.js";
 
 const router = express.Router();
@@ -243,5 +244,26 @@ router.get("/:id/users", protect, getCompanyUsers);
  *         description: Not an admin of this company
  */
 router.post("/:id/weekly-digest", protect, requireAdmin, sendWeeklyDigestNow);
+
+/**
+ * @swagger
+ * /api/companies/{id}/recurring-expenses/run:
+ *   post:
+ *     summary: Create this company's due recurring expense copies now (admin; safe to repeat)
+ *     tags: [Companies]
+ *     security:
+ *       - BearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema: { type: string }
+ *     responses:
+ *       200:
+ *         description: Processed; summary has processed/created/skipped/ended/failed counts
+ *       403:
+ *         description: Not an admin of this company
+ */
+router.post("/:id/recurring-expenses/run", protect, requireAdmin, runRecurringExpensesNow);
 
 export default router;

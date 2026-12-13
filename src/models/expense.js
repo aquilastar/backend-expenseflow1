@@ -2,6 +2,7 @@
 import mongoose from "mongoose";
 import { deleteReceiptFromCloudinary } from "../utils/cloudinary.js";
 import AppError from "../utils/AppError.js";
+import { RECURRENCE_INTERVALS, occurrenceDate } from "../utils/recurrence.js";
 
 export const MAX_RECEIPTS = 5;
 
@@ -114,6 +115,9 @@ const expenseSchema = new mongoose.Schema(
       required: true,
     },
 
+    // Recurring expenses (rules: src/services/recurringExpenses.js).
+    // true = this expense is the source of an ACTIVE series; it is set to false
+    // when the series ends or is stopped. Generated copies are never recurring.
     isRecurring: {
       type: Boolean,
       default: false,
@@ -121,8 +125,34 @@ const expenseSchema = new mongoose.Schema(
 
     recurrenceInterval: {
       type: String,
-      enum: ["monthly", "quarterly", "yearly", null],
+      enum: [...RECURRENCE_INTERVALS, null],
       default: null,
+    },
+
+    // No copy is created for an occurrence after this date (optional)
+    recurrenceEndDate: {
+      type: Date,
+      default: null,
+    },
+
+    // When the next copy is due; set automatically for new recurring expenses
+    nextRunAt: {
+      type: Date,
+      default: null,
+    },
+
+    // Copies created so far; occurrence dates are computed from `date` and this
+    // count, so monthly dates never drift (Jan 31 → Feb 28 → Mar 31)
+    occurrencesCreated: {
+      type: Number,
+      default: 0,
+    },
+
+    // On generated copies: the source expense of the series
+    seriesId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Expense",
+      default: undefined,
     },
 
     status: {
@@ -290,6 +320,26 @@ expenseSchema.index(
   { "receipts.fileId": 1 },
   { unique: true, partialFilterExpression: { "receipts.fileId": { $exists: true } } },
 );
+// Recurring job: find active series that are due
+expenseSchema.index(
+  { nextRunAt: 1 },
+  { partialFilterExpression: { isRecurring: true } },
+);
+// At most one copy per series per occurrence date — the database rejects
+// duplicates from retries, overlapping runs or several app instances
+expenseSchema.index(
+  { seriesId: 1, date: 1 },
+  { unique: true, partialFilterExpression: { seriesId: { $exists: true } } },
+);
+
+// New recurring expense: schedule its first copy (one interval after `date`)
+expenseSchema.pre("save", function (next) {
+  if (this.isNew && this.isRecurring && this.recurrenceInterval && !this.nextRunAt) {
+    this.nextRunAt = occurrenceDate(this.date, this.recurrenceInterval, 1);
+  }
+  if (!this.isRecurring) this.nextRunAt = null;
+  next();
+});
 
 // Virtual for total receipts count
 expenseSchema.virtual("receiptCount").get(function () {
@@ -391,6 +441,7 @@ expenseSchema.statics.findByCompany = function (companyId, options = {}) {
   if (options.department) query.department = options.department;
   if (options.userId) query.userId = options.userId;
   if (options.status) query.status = options.status;
+  if (options.seriesId) query.seriesId = options.seriesId;
 
   return this.find(query).sort({ date: -1, createdAt: -1 });
 };

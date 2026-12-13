@@ -100,6 +100,15 @@ const config = {
     sendDelayMs:
       parseInt(process.env.DIGEST_SEND_DELAY_MS) >= 0 ? parseInt(process.env.DIGEST_SEND_DELAY_MS) : 200,
   },
+
+  // Recurring expenses job (src/jobs/recurringExpenses.js). Off unless RECURRING_ENABLED=true.
+  // Daily is enough: occurrences are whole days and each series carries its own nextRunAt.
+  recurring: {
+    enabled: process.env.RECURRING_ENABLED === "true",
+    cron: process.env.RECURRING_CRON || "15 2 * * *", // every day 02:15
+    timezone: process.env.RECURRING_TIMEZONE || "UTC",
+    batchLimit: parseInt(process.env.RECURRING_BATCH_LIMIT) > 0 ? parseInt(process.env.RECURRING_BATCH_LIMIT) : 500,
+  },
 };
 
 /**

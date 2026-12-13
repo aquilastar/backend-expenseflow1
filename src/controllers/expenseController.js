@@ -28,7 +28,10 @@ const getValidDepartments = () => {
 // POST /api/expenses
 export const createExpense = catchAsync(async (req, res, next) => {
   // Validated by createExpenseSchema (required fields, positive amount, enums)
-  const { amount, category, department, description, date, vendor, paymentMethod, receiptUrl, notes } = req.validated.body;
+  const {
+    amount, category, department, description, date, vendor, paymentMethod, receiptUrl, notes,
+    isRecurring, recurrenceInterval, recurrenceEndDate,
+  } = req.validated.body;
 
   if (!req.user.companyId) {
     return next(new AppError("You must be assigned to a company", 400));
@@ -47,6 +50,10 @@ export const createExpense = catchAsync(async (req, res, next) => {
     companyId: req.user.companyId,
     userId: req.user._id,
     createdBy: req.user.fullName,
+    // The model schedules the first copy (nextRunAt) for recurring expenses
+    isRecurring: isRecurring === true,
+    recurrenceInterval: isRecurring ? recurrenceInterval : null,
+    recurrenceEndDate: isRecurring ? recurrenceEndDate ?? null : null,
   });
 
   await auditLogger.expenseCreated(
@@ -138,7 +145,7 @@ export const getDepartmentTotals = catchAsync(async (req, res) => {
 // GET /api/expenses
 export const getExpenses = catchAsync(async (req, res, next) => {
   // Validated by listExpensesQuery (enums, dates, page >= 1, 1 <= limit <= 500)
-  const { category, department, startDate, endDate, status, page: safePage, limit: safeLimit } = req.validated.query;
+  const { category, department, startDate, endDate, status, seriesId, page: safePage, limit: safeLimit } = req.validated.query;
 
   if (!req.user.companyId) {
     return res.json({ success: true, expenses: [], count: 0, total: 0 });
@@ -150,6 +157,7 @@ export const getExpenses = catchAsync(async (req, res, next) => {
     ...(category && { category }),
     ...(department && { department }),
     ...(status && { status }),
+    ...(seriesId && { seriesId }),
   };
 
   const query = Expense.findByCompany(req.user.companyId, options);
@@ -478,4 +486,24 @@ export const getReceipt = catchAsync(async (req, res, next) => {
   const safeReceipt = expense.toJSON().receipts.find((r) => String(r._id) === String(receipt._id));
 
   res.status(200).json({ success: true, url, expiresAt, receipt: safeReceipt });
+});
+
+// DELETE /api/expenses/:id/recurrence  (stop a recurring series; already-created copies stay)
+export const stopRecurrence = catchAsync(async (req, res, next) => {
+  const updated = await Expense.findOneAndUpdate(
+    { _id: req.params.id, companyId: req.user.companyId },
+    { $set: { isRecurring: false, nextRunAt: null } },
+    { new: true },
+  );
+
+  if (!updated) return next(new AppError("Expense not found", 404));
+
+  await auditLogger.expenseUpdated(
+    updated._id,
+    req.user._id,
+    { action: "recurrence_stopped" },
+    req.user.companyId
+  );
+
+  res.json({ success: true, message: "Recurrence stopped", expense: updated });
 });

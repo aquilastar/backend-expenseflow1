@@ -4,6 +4,7 @@ import mongoose from "mongoose";
 import config, { validateConfig } from "./src/config/env.js";
 import app from "./src/app.js";
 import { startWeeklyDigestJob, stopWeeklyDigestJob } from "./src/jobs/weeklyDigest.js";
+import { startRecurringExpensesJob, stopRecurringExpensesJob } from "./src/jobs/recurringExpenses.js";
 
 // ✅ ADDED: Validate configuration on startup
 validateConfig();
@@ -49,8 +50,9 @@ const connectDB = async () => {
 // Connect to database
 connectDB();
 
-// Scheduled jobs (no-op unless DIGEST_ENABLED=true; never in tests)
+// Scheduled jobs (each a no-op unless enabled in env; never in tests)
 startWeeklyDigestJob();
+startRecurringExpensesJob();
 
 // Start server
 const PORT = config.server.port;
@@ -71,6 +73,7 @@ const shutdown = (signal) => {
 
   server.close(async () => {
     await stopWeeklyDigestJob();
+    await stopRecurringExpensesJob();
     console.log("🔌 HTTP server closed");
 
     try {

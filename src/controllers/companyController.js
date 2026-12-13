@@ -4,6 +4,7 @@ import User from "../models/user.js";
 import { auditLogger, logAction } from "../utils/auditLogger.js";
 import { countCompanyData, deleteCompanyCascade } from "../services/companyDeletion.js";
 import { runWeeklyDigest } from "../services/weeklyDigest.js";
+import { runRecurringExpenses } from "../services/recurringExpenses.js";
 import catchAsync from "../utils/catchAsync.js";
 import AppError from "../utils/AppError.js";
 
@@ -198,4 +199,16 @@ export const sendWeeklyDigestNow = catchAsync(async (req, res, next) => {
   const summary = await runWeeklyDigest({ companyId: id });
 
   res.json({ success: true, message: "Weekly digest processed", summary });
+});
+
+// POST /api/companies/:id/recurring-expenses/run  (admin: create due recurring copies now)
+// Same idempotent code path as the scheduled job; safe to call repeatedly.
+export const runRecurringExpensesNow = catchAsync(async (req, res, next) => {
+  const { id } = req.params;
+
+  if (!req.user.canManageCompany(id)) return next(new AppError("You can only run this for your own company", 403));
+
+  const summary = await runRecurringExpenses({ companyId: id });
+
+  res.json({ success: true, message: "Recurring expenses processed", summary });
 });
