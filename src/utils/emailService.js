@@ -186,3 +186,26 @@ export const sendVerificationEmail = async (user, token, expiresIn) => {
     return { success: false, error: error.message };
   }
 };
+
+/**
+ * Send weekly digest email (restored; called by src/jobs/weeklyDigest.js)
+ */
+export const sendWeeklyDigestEmail = async (user, stats) => {
+  if (!isEmailEnabled()) {
+    return { success: false, message: 'Email not configured' };
+  }
+
+  try {
+    const emailData = emailTemplates.weeklyDigestEmail(user, stats);
+
+    return await sendEmail({
+      to: user.email,
+      subject: emailData.subject,
+      html: emailData.html,
+      text: emailData.text
+    });
+  } catch (error) {
+    console.error('❌ Failed to send weekly digest email:', error.message);
+    return { success: false, error: error.message };
+  }
+};

@@ -91,6 +91,15 @@ const config = {
     appName: process.env.APP_NAME || "ExpenseFlow",
     isConfigured: !!(process.env.SMTP_USER && process.env.SMTP_PASS),
   },
+
+  // Weekly digest schedule (src/jobs/weeklyDigest.js). Off unless DIGEST_ENABLED=true.
+  digest: {
+    enabled: process.env.DIGEST_ENABLED === "true",
+    cron: process.env.DIGEST_CRON || "0 9 * * 1", // Mondays 09:00
+    timezone: process.env.DIGEST_TIMEZONE || "UTC",
+    sendDelayMs:
+      parseInt(process.env.DIGEST_SEND_DELAY_MS) >= 0 ? parseInt(process.env.DIGEST_SEND_DELAY_MS) : 200,
+  },
 };
 
 /**

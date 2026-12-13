@@ -12,6 +12,7 @@ jest.unstable_mockModule("../../src/utils/emailService.js", () => ({
   sendInvitationEmail: jest.fn(async () => ({ success: true })),
   sendPasswordResetEmail: jest.fn(async () => ({ success: true })),
   sendVerificationEmail: jest.fn(async () => ({ success: true })),
+  sendWeeklyDigestEmail: jest.fn(async () => ({ success: true })),
 }));
 
 const mail = await import("../../src/utils/emailService.js");

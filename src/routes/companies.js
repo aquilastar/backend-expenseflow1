@@ -12,6 +12,7 @@ import {
   deleteCompany,
   getManagers,
   getCompanyUsers,
+  sendWeeklyDigestNow,
 } from "../controllers/companyController.js";
 
 const router = express.Router();
@@ -221,5 +222,26 @@ router.get("/:id/managers", protect, getManagers);
  *         description: Internal server error
  */
 router.get("/:id/users", protect, getCompanyUsers);
+
+/**
+ * @swagger
+ * /api/companies/{id}/weekly-digest:
+ *   post:
+ *     summary: Send last week's digest to this company's users now (admin; safe to repeat)
+ *     tags: [Companies]
+ *     security:
+ *       - BearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema: { type: string }
+ *     responses:
+ *       200:
+ *         description: Digest processed; summary has attempted/sent/failed/skipped counts
+ *       403:
+ *         description: Not an admin of this company
+ */
+router.post("/:id/weekly-digest", protect, requireAdmin, sendWeeklyDigestNow);
 
 export default router;

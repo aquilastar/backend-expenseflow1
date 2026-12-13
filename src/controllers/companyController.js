@@ -3,6 +3,7 @@ import Company from "../models/company.js";
 import User from "../models/user.js";
 import { auditLogger, logAction } from "../utils/auditLogger.js";
 import { countCompanyData, deleteCompanyCascade } from "../services/companyDeletion.js";
+import { runWeeklyDigest } from "../services/weeklyDigest.js";
 import catchAsync from "../utils/catchAsync.js";
 import AppError from "../utils/AppError.js";
 
@@ -184,4 +185,17 @@ export const getCompanyUsers = catchAsync(async (req, res, next) => {
   const users = await User.findByCompany(id);
 
   res.json({ success: true, users, count: users.length });
+});
+
+// POST /api/companies/:id/weekly-digest  (admin: send last week's digest now)
+// Same idempotent code path as the scheduled job: recipients who already got
+// this week's digest are skipped, so it is safe to call repeatedly.
+export const sendWeeklyDigestNow = catchAsync(async (req, res, next) => {
+  const { id } = req.params;
+
+  if (!req.user.canManageCompany(id)) return next(new AppError("You can only send the digest for your own company", 403));
+
+  const summary = await runWeeklyDigest({ companyId: id });
+
+  res.json({ success: true, message: "Weekly digest processed", summary });
 });

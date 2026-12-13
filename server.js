@@ -3,6 +3,7 @@ import mongoose from "mongoose";
 // ✅ FIXED: Import config FIRST before anything else
 import config, { validateConfig } from "./src/config/env.js";
 import app from "./src/app.js";
+import { startWeeklyDigestJob, stopWeeklyDigestJob } from "./src/jobs/weeklyDigest.js";
 
 // ✅ ADDED: Validate configuration on startup
 validateConfig();
@@ -48,6 +49,9 @@ const connectDB = async () => {
 // Connect to database
 connectDB();
 
+// Scheduled jobs (no-op unless DIGEST_ENABLED=true; never in tests)
+startWeeklyDigestJob();
+
 // Start server
 const PORT = config.server.port;
 const server = app.listen(PORT, () => {
@@ -66,6 +70,7 @@ const shutdown = (signal) => {
   console.log(`\n⚠️  Received ${signal}. Shutting down...`);
 
   server.close(async () => {
+    await stopWeeklyDigestJob();
     console.log("🔌 HTTP server closed");
 
     try {

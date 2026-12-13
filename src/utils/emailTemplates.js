@@ -401,3 +401,55 @@ export const emailVerificationEmail = (user, token, expiresIn) => {
     ].join('\n')
   };
 };
+
+// Weekly Digest Email (restored from git history; now escaped + plain-text part)
+export const weeklyDigestEmail = (user, stats) => {
+  const content = `
+    <h2>Hi ${esc(user.firstName)},</h2>
+
+    <p style="color: ${COLORS.textLight};">Here's your expense summary for the week of <strong>${formatDate(stats.weekStart)}</strong> to <strong>${formatDate(stats.weekEnd)}</strong>.</p>
+
+    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 15px; margin: 30px 0;">
+      <div style="background-color: ${COLORS.background}; padding: 20px; border-radius: 8px; text-align: center;">
+        <div style="font-size: 32px; font-weight: 700; color: ${COLORS.primary};">${formatCurrency(stats.totalSpent)}</div>
+        <div style="color: ${COLORS.textLight}; font-size: 14px; margin-top: 5px;">Total Spent</div>
+      </div>
+
+      <div style="background-color: ${COLORS.background}; padding: 20px; border-radius: 8px; text-align: center;">
+        <div style="font-size: 32px; font-weight: 700; color: ${COLORS.primary};">${stats.expenseCount}</div>
+        <div style="color: ${COLORS.textLight}; font-size: 14px; margin-top: 5px;">Expenses</div>
+      </div>
+
+      <div style="background-color: ${COLORS.background}; padding: 20px; border-radius: 8px; text-align: center;">
+        <div style="font-size: 20px; font-weight: 700; color: ${COLORS.primary};">${esc(stats.topCategory)}</div>
+        <div style="color: ${COLORS.textLight}; font-size: 14px; margin-top: 5px;">Top Category</div>
+      </div>
+
+      <div style="background-color: ${COLORS.background}; padding: 20px; border-radius: 8px; text-align: center;">
+        <div style="font-size: 32px; font-weight: 700; color: ${stats.pendingCount > 0 ? COLORS.warning : COLORS.success};">${stats.pendingCount}</div>
+        <div style="color: ${COLORS.textLight}; font-size: 14px; margin-top: 5px;">Pending Approval</div>
+      </div>
+    </div>
+
+    <center>
+      <a href="${FRONTEND_URL}/analytics" class="button">View Full Report</a>
+    </center>
+  `;
+
+  return {
+    subject: `📊 Your Weekly Expense Summary - ${formatDate(stats.weekEnd)}`,
+    html: emailWrapper(content, 'Weekly Summary'),
+    text: [
+      `Hi ${user.firstName},`,
+      '',
+      `Here's your expense summary for the week of ${formatDate(stats.weekStart)} to ${formatDate(stats.weekEnd)}.`,
+      '',
+      `Total spent: ${formatCurrency(stats.totalSpent)}`,
+      `Expenses: ${stats.expenseCount}`,
+      `Top category: ${stats.topCategory}`,
+      `Pending approval: ${stats.pendingCount}`,
+      '',
+      `View the full report: ${FRONTEND_URL}/analytics`
+    ].join('\n')
+  };
+};
