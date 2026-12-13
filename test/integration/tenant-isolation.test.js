@@ -87,7 +87,8 @@ describe("Tenant isolation", () => {
         .send({ description: "hijacked" });
       const del = await request(app).delete(`/api/expenses/${expenseB._id}`).set(authHeader(a.admin));
 
-      expect([read.status, update.status, del.status]).toEqual([403, 403, 403]);
+      // Detail reads are scoped to the caller's company (404); update/delete still answer 403
+      expect([read.status, update.status, del.status]).toEqual([404, 403, 403]);
       expect(read.body.expense).toBeUndefined();
 
       const stored = await Expense.findById(expenseB._id);

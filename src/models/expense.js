@@ -237,6 +237,23 @@ const expenseSchema = new mongoose.Schema(
     paidAt: {
       type: Date,
     },
+
+    // Set together with status "rejected" by transitionTo(); cleared by any
+    // transition that leaves "rejected". Older expenses simply lack these fields.
+    rejectionReason: {
+      type: String,
+      trim: true,
+      maxlength: [1000, "Rejection reason cannot exceed 1000 characters"],
+    },
+
+    rejectedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+    },
+
+    rejectedAt: {
+      type: Date,
+    },
   },
   {
     timestamps: true,
@@ -418,7 +435,12 @@ const assertMayApprove = async (expense, actor) => {
   }
 };
 
-expenseSchema.methods.transitionTo = async function (nextStatus, actor) {
+/**
+ * @param {string} nextStatus
+ * @param {Object} actor - the authenticated user
+ * @param {{ reason?: string }} [details] - `reason` is stored when rejecting
+ */
+expenseSchema.methods.transitionTo = async function (nextStatus, actor, details = {}) {
   // Only people in the expense's own company can ever act on it
   if (actor.companyId?.toString() !== this.companyId.toString()) {
     throw new AppError("Access denied", 403);
@@ -440,13 +462,24 @@ expenseSchema.methods.transitionTo = async function (nextStatus, actor) {
   const changes = { status: nextStatus };
   if (nextStatus === "approved") Object.assign(changes, { approvedBy: actor._id, approvedAt: now });
   if (nextStatus === "paid") Object.assign(changes, { paidBy: actor._id, paidAt: now });
+  if (nextStatus === "rejected") {
+    Object.assign(changes, { rejectionReason: details.reason, rejectedBy: actor._id, rejectedAt: now });
+  }
+
+  const update = { $set: changes };
+  // Leaving "rejected" (e.g. a future re-submit): drop the stale reason so it
+  // can't mislead the next approver. The original reason stays in the audit log.
+  if (this.status === "rejected") {
+    update.$unset = { rejectionReason: 1, rejectedBy: 1, rejectedAt: 1 };
+  }
 
   // Only succeeds if nobody changed the status OR the amount since this document
   // was loaded — so the rules above were checked against what is being approved.
+  // Status and reason are written together in this one atomic update.
   const updated = await this.constructor.findOneAndUpdate(
     { _id: this._id, companyId: this.companyId, status: this.status, amount: this.amount },
-    { $set: changes },
-    { new: true },
+    update,
+    { new: true, runValidators: true },
   );
 
   if (!updated) {

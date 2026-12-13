@@ -15,7 +15,8 @@ import {
   createExpense,
 } from "../helpers/factories.js";
 
-const act = (path, expense, user, body = {}) =>
+// Default body carries the (now required) rejection reason; other actions ignore it
+const act = (path, expense, user, body = { reason: "Not a business expense" }) =>
   request(app).post(`/api/expenses/${expense._id}/${path}`).set(authHeader(user)).send(body);
 
 const statusOf = async (expense) => (await Expense.findById(expense._id)).status;
@@ -185,8 +186,8 @@ describe("Expense state machine", () => {
         act("mark-paid", expense, b.admin),
       ]);
 
-      // approve/reject answer 403; pay looks up within the caller's company → 404
-      expect(results.map((r) => r.status)).toEqual([403, 403, 404]);
+      // approve answers 403; reject and pay look up within the caller's company → 404
+      expect(results.map((r) => r.status)).toEqual([403, 404, 404]);
       expect(await statusOf(expense)).toBe("pending");
     });
   });

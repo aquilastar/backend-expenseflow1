@@ -106,8 +106,9 @@ export const updateExpenseSchema = z.object({
   status: z.unknown().optional(),
 });
 
+// Required: the reason is stored on the expense and shown to the submitter
 export const rejectExpenseSchema = z.object({
-  reason: optionalText(1000),
+  reason: z.string().trim().min(1, "A rejection reason is required").max(1000),
 });
 
 export const listExpensesQuery = z.object({

@@ -19,7 +19,10 @@ import {
 } from "../helpers/factories.js";
 
 const act = (path, expense, user) =>
-  request(app).post(`/api/expenses/${expense._id}/${path}`).set(authHeader(user));
+  request(app)
+    .post(`/api/expenses/${expense._id}/${path}`)
+    .set(authHeader(user))
+    .send({ reason: "Not a business expense" }); // required for reject, ignored otherwise
 
 describe("Budget spending (computed on read)", () => {
   let a, member, budget;

@@ -165,15 +165,13 @@ export const getExpenses = catchAsync(async (req, res, next) => {
 
 // GET /api/expenses/:id
 export const getExpense = catchAsync(async (req, res, next) => {
-  const expense = await Expense.findById(req.params.id)
+  // Scoped to the caller's company: another company's expense is "not found"
+  const expense = await Expense.findOne({ _id: req.params.id, companyId: req.user.companyId })
     .populate("userId", "firstName lastName email avatar")
-    .populate("approvedBy", "firstName lastName email");
+    .populate("approvedBy", "firstName lastName email")
+    .populate("rejectedBy", "firstName lastName email");
 
   if (!expense) return next(new AppError("Expense not found", 404));
-
-  if (!req.user.canAccessCompany(expense.companyId)) {
-    return next(new AppError("Access denied to this expense", 403));
-  }
 
   res.json({ success: true, expense });
 });
@@ -280,18 +278,21 @@ export const approveExpense = catchAsync(async (req, res, next) => {
 
 // POST /api/expenses/:id/reject
 export const rejectExpense = catchAsync(async (req, res, next) => {
+  // Required and trimmed by rejectExpenseSchema
   const { reason } = req.validated.body;
-  const expense = await Expense.findById(req.params.id);
+
+  // Scoped to the caller's company: another company's expense is "not found"
+  const expense = await Expense.findOne({ _id: req.params.id, companyId: req.user.companyId });
 
   if (!expense) return next(new AppError("Expense not found", 404));
-  if (!req.user.canAccessCompany(expense.companyId)) return next(new AppError("Access denied", 403));
 
-  const rejected = await expense.transitionTo("rejected", req.user);
+  // Stores the reason with the status change, atomically
+  const rejected = await expense.transitionTo("rejected", req.user, { reason });
 
   await auditLogger.expenseRejected(
     rejected._id,
     req.user._id,
-    { amount: rejected.amount, category: rejected.category, department: rejected.department, description: rejected.description },
+    { amount: rejected.amount, category: rejected.category, department: rejected.department, description: rejected.description, reason },
     req.user.companyId
   );
 
