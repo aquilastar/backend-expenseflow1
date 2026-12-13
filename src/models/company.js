@@ -92,9 +92,12 @@ const companySchema = new mongoose.Schema(
         type: Boolean,
         default: false,
       },
+      // Expenses above this amount (company currency) need an admin to approve.
+      // null = no threshold. See the approval rules in src/models/expense.js.
       expenseThreshold: {
         type: Number,
         default: 1000,
+        min: 0,
       },
     },
 

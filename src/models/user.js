@@ -93,9 +93,12 @@ const userSchema = new mongoose.Schema(
       default: null, // null = use role default
     },
 
+    // Personal cap on the expense amounts this user may approve (company
+    // currency). null = unlimited. See the approval rules in src/models/expense.js.
     maxApprovalAmount: {
       type: Number,
-      default: null, // null = unlimited
+      default: null,
+      min: 0,
     },
 
     metadata: {

@@ -387,7 +387,43 @@ expenseSchema.statics.findByCompany = function (companyId, options = {}) {
  * - 409 if another request changed the status first (atomic conditional update)
  * Resolves to the updated expense document.
  */
+/**
+ * Approval rules — WHO may perform pending → approved (the state graph itself
+ * is unchanged). Amounts are plain numbers in the company's currency, major
+ * units (expenses carry no currency of their own).
+ *
+ *   expense amount                                    who may approve
+ *   ------------------------------------------------  -----------------------------
+ *   <= company.settings.expenseThreshold              any approver (manager or admin)
+ *   >  company.settings.expenseThreshold              admins only            → 403
+ *   >  approver's own user.maxApprovalAmount (if set) not that approver       → 403
+ *
+ * - expenseThreshold missing on an old company document → schema default (1000);
+ *   explicitly null → no threshold (any approver), the behaviour before this rule.
+ * - maxApprovalAmount null/missing → no personal limit (field default).
+ * - Always: never your own expense, and only within your own company.
+ */
+const assertMayApprove = async (expense, actor) => {
+  const company = await mongoose.model("Company").findOne({ _id: expense.companyId }, { settings: 1 });
+  if (!company) throw new AppError("Company not found", 404);
+
+  const threshold = company.settings?.expenseThreshold;
+  if (threshold != null && expense.amount > threshold && actor.globalRole !== "admin") {
+    throw new AppError(`Expenses above ${threshold} require an admin to approve`, 403);
+  }
+
+  const personalLimit = actor.maxApprovalAmount;
+  if (personalLimit != null && expense.amount > personalLimit) {
+    throw new AppError(`This expense exceeds your approval limit of ${personalLimit}`, 403);
+  }
+};
+
 expenseSchema.methods.transitionTo = async function (nextStatus, actor) {
+  // Only people in the expense's own company can ever act on it
+  if (actor.companyId?.toString() !== this.companyId.toString()) {
+    throw new AppError("Access denied", 403);
+  }
+
   const ownerId = (this.userId?._id || this.userId).toString();
   if (ownerId === actor._id.toString()) {
     throw new AppError(SELF_ACTION_MESSAGES[nextStatus] || "You cannot change your own expense", 403);
@@ -398,20 +434,23 @@ expenseSchema.methods.transitionTo = async function (nextStatus, actor) {
     throw new AppError(`Cannot change expense status from ${this.status} to ${nextStatus}`, 409);
   }
 
+  if (nextStatus === "approved") await assertMayApprove(this, actor);
+
   const now = new Date();
   const changes = { status: nextStatus };
   if (nextStatus === "approved") Object.assign(changes, { approvedBy: actor._id, approvedAt: now });
   if (nextStatus === "paid") Object.assign(changes, { paidBy: actor._id, paidAt: now });
 
-  // Only succeeds if nobody changed the status since this document was loaded
+  // Only succeeds if nobody changed the status OR the amount since this document
+  // was loaded — so the rules above were checked against what is being approved.
   const updated = await this.constructor.findOneAndUpdate(
-    { _id: this._id, companyId: this.companyId, status: this.status },
+    { _id: this._id, companyId: this.companyId, status: this.status, amount: this.amount },
     { $set: changes },
     { new: true },
   );
 
   if (!updated) {
-    throw new AppError("Expense status was changed by another request. Reload and try again.", 409);
+    throw new AppError("Expense was changed by another request. Reload and try again.", 409);
   }
 
   return updated;
