@@ -138,6 +138,30 @@ export const listExpensesQuery = z.object({
   limit: z.coerce.number().int().min(1).max(500).default(50),
 });
 
+// GET /api/expenses/export — default range: 1st of the current month (UTC) → now
+const EXPORT_MAX_RANGE_DAYS = 366;
+export const exportExpensesQuery = z
+  .object({
+    format: z.enum(["csv", "pdf"]).default("csv"),
+    from: z.coerce.date().optional(),
+    to: z.coerce.date().optional(),
+    status: z.enum(EXPENSE_STATUSES).optional(),
+    category: z.enum(EXPENSE_CATEGORIES).optional(),
+  })
+  .transform((q) => {
+    const now = new Date();
+    return {
+      ...q,
+      from: q.from ?? new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)),
+      to: q.to ?? now,
+    };
+  })
+  .refine((q) => q.from <= q.to, { message: "from must be on or before to", path: ["from"] })
+  .refine((q) => q.to - q.from <= EXPORT_MAX_RANGE_DAYS * 24 * 60 * 60 * 1000, {
+    message: `The export range can't exceed ${EXPORT_MAX_RANGE_DAYS} days`,
+    path: ["to"],
+  });
+
 // ─── Budgets ──────────────────────────────────────────────────────────────────
 
 const budgetFields = {
@@ -195,7 +219,7 @@ export const updateCompanySchema = z.object({
   taxId: optionalText(50),
   registrationNumber: optionalText(50),
   fiscalYearStart: z.coerce.number().int().min(1).max(12).optional(),
-  isActive: z.boolean().optional(),
+  // isActive is not editable here: use DELETE /api/companies/:id and POST .../restore
   settings: z
     .object({
       defaultCurrency: z.string().trim().max(10),

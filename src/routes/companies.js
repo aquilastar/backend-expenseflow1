@@ -1,6 +1,6 @@
 // backend/src/routes/companies.js
 import express from "express";
-import protect from "../middleware/authMiddleware.js";
+import protect, { protectAllowDeactivated } from "../middleware/authMiddleware.js";
 import validate from "../middleware/validate.js";
 import { createCompanySchema, updateCompanySchema } from "../validation/schemas.js";
 import { requireAdmin } from "../utils/roles.js";
@@ -14,6 +14,7 @@ import {
   getCompanyUsers,
   sendWeeklyDigestNow,
   runRecurringExpensesNow,
+  restoreCompany,
 } from "../controllers/companyController.js";
 
 const router = express.Router();
@@ -43,7 +44,8 @@ const router = express.Router();
  *       500:
  *         description: Internal server error
  */
-router.get("/", protect, getMyCompany);
+// Visible while soft-deleted, so the UI can offer a restore
+router.get("/", protectAllowDeactivated, getMyCompany);
 
 /**
  * @swagger
@@ -172,7 +174,8 @@ router.put("/:id", protect, requireAdmin, validate({ body: updateCompanySchema }
  *       500:
  *         description: Internal server error
  */
-router.delete("/:id", protect, requireAdmin, deleteCompany);
+// protectAllowDeactivated: a soft-deleted company can still be hard-deleted (?force=true)
+router.delete("/:id", protectAllowDeactivated, requireAdmin, deleteCompany);
 
 /**
  * @swagger
@@ -265,5 +268,28 @@ router.post("/:id/weekly-digest", protect, requireAdmin, sendWeeklyDigestNow);
  *         description: Not an admin of this company
  */
 router.post("/:id/recurring-expenses/run", protect, requireAdmin, runRecurringExpensesNow);
+
+/**
+ * @swagger
+ * /api/companies/{id}/restore:
+ *   post:
+ *     summary: Restore a soft-deleted company (owner admin)
+ *     tags: [Companies]
+ *     security:
+ *       - BearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema: { type: string }
+ *     responses:
+ *       200:
+ *         description: Company restored
+ *       403:
+ *         description: Not the owner of this company
+ *       409:
+ *         description: Company is not deleted
+ */
+router.post("/:id/restore", protectAllowDeactivated, requireAdmin, restoreCompany);
 
 export default router;

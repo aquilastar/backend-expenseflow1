@@ -1,6 +1,7 @@
 // backend/src/middleware/authMiddleware.js
 import jwt from "jsonwebtoken";
 import User from "../models/user.js";
+import Company from "../models/company.js";
 import config from "../config/env.js";
 
 const DEBUG = process.env.NODE_ENV === "development";
@@ -44,7 +45,13 @@ const readBearerToken = (req) => {
   }
 };
 
-const protect = async (req, res, next) => {
+/**
+ * Build the auth middleware. By default it also rejects members of a
+ * soft-deleted company (403 COMPANY_DEACTIVATED); `allowDeactivatedCompany`
+ * lets them through for the few routes they still need (own profile/password,
+ * viewing the company, restoring or hard-deleting it).
+ */
+const createProtect = ({ allowDeactivatedCompany = false } = {}) => async (req, res, next) => {
   const startTime = Date.now();
 
   try {
@@ -97,6 +104,19 @@ const protect = async (req, res, next) => {
       });
     }
 
+    // Soft-deleted company: block company data unless this route allows it
+    if (user.companyId) {
+      const company = await Company.findById(user.companyId, { deletedAt: 1 }).lean();
+      req.companyDeactivated = Boolean(company?.deletedAt);
+      if (req.companyDeactivated && !allowDeactivatedCompany) {
+        return res.status(403).json({
+          success: false,
+          error: "Company is deactivated",
+          code: "COMPANY_DEACTIVATED",
+        });
+      }
+    }
+
     req.user = user;
     req.token = token;
     req.tokenPayload = decoded;
@@ -145,5 +165,10 @@ export const requireSignedToken = (req, res, next) => {
   req.tokenPayload = payload;
   next();
 };
+
+const protect = createProtect();
+
+// For routes members of a soft-deleted company may still use
+export const protectAllowDeactivated = createProtect({ allowDeactivatedCompany: true });
 
 export default protect;

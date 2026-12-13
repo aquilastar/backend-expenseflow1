@@ -1,6 +1,6 @@
 // backend/src/routes/auth.js
 import express from "express";
-import protect, { requireSignedToken } from "../middleware/authMiddleware.js";
+import protect, { requireSignedToken, protectAllowDeactivated } from "../middleware/authMiddleware.js";
 import validate from "../middleware/validate.js";
 import {
   registerSchema,
@@ -126,7 +126,8 @@ router.post("/login", loginLimiter, validate({ body: loginSchema }), login);
  *       500:
  *         description: Internal server error
  */
-router.get("/profile", protect, getProfile);
+// protectAllowDeactivated: still usable while the company is soft-deleted
+router.get("/profile", protectAllowDeactivated, getProfile);
 
 /**
  * @swagger
@@ -157,7 +158,7 @@ router.get("/profile", protect, getProfile);
  *       500:
  *         description: Internal server error
  */
-router.put("/profile", protect, validate({ body: updateProfileSchema }), updateProfile);
+router.put("/profile", protectAllowDeactivated, validate({ body: updateProfileSchema }), updateProfile);
 
 /**
  * @swagger
@@ -189,7 +190,7 @@ router.put("/profile", protect, validate({ body: updateProfileSchema }), updateP
  *       500:
  *         description: Internal server error
  */
-router.put("/password", protect, validate({ body: changePasswordSchema }), changePassword);
+router.put("/password", protectAllowDeactivated, validate({ body: changePasswordSchema }), changePassword);
 
 /**
  * @swagger
@@ -276,7 +277,7 @@ router.post("/reset-password", validate({ body: resetPasswordSchema }), resetPas
  *       429:
  *         description: More than 10 requests per minute
  */
-router.post("/resend-verification", protect, strictLimiter, resendVerification);
+router.post("/resend-verification", protectAllowDeactivated, strictLimiter, resendVerification);
 
 /**
  * @swagger

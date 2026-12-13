@@ -2,7 +2,8 @@
 import express from "express";
 import protect from "../middleware/authMiddleware.js";
 import validate from "../middleware/validate.js";
-import { createExpenseSchema, updateExpenseSchema, rejectExpenseSchema, listExpensesQuery } from "../validation/schemas.js";
+import { createExpenseSchema, updateExpenseSchema, rejectExpenseSchema, listExpensesQuery, exportExpensesQuery } from "../validation/schemas.js";
+import { strictLimiter } from "../middleware/rateLimiter.js";
 import { requirePermission, PERMISSIONS } from "../utils/roles.js";
 import uploadMiddleware from "../middleware/upload.js";
 import {
@@ -20,6 +21,7 @@ import {
   rejectExpense,
   markExpensePaid,
   stopRecurrence,
+  exportExpenses,
   uploadReceipts,
   deleteReceipt,
   getReceipt,
@@ -230,6 +232,35 @@ router.get("/summary/departments", protect, getDepartmentTotals);
  *         description: Internal server error
  */
 router.get("/", protect, requirePermission(PERMISSIONS.VIEW_ALL_EXPENSES), validate({ query: listExpensesQuery }), getExpenses);
+
+/**
+ * @swagger
+ * /api/expenses/export:
+ *   get:
+ *     summary: Download the company's expenses as CSV (streamed; Excel-friendly)
+ *     tags: [Expenses]
+ *     security:
+ *       - BearerAuth: []
+ *     parameters:
+ *       - { in: query, name: format, schema: { type: string, enum: [csv, pdf], default: csv } }
+ *       - { in: query, name: from, schema: { type: string, format: date }, description: "Default: 1st of the current month (UTC)" }
+ *       - { in: query, name: to, schema: { type: string, format: date }, description: "Default: now; max 366 days after from" }
+ *       - { in: query, name: status, schema: { type: string, enum: [pending, approved, rejected, paid] } }
+ *       - { in: query, name: category, schema: { type: string } }
+ *     responses:
+ *       200:
+ *         description: CSV file (text/csv, attachment)
+ *       400:
+ *         description: Invalid filters, range over 366 days, or more than 50,000 rows
+ *       401:
+ *         description: Not authenticated
+ *       429:
+ *         description: More than 10 requests per minute
+ *       501:
+ *         description: format=pdf is not available yet
+ */
+// Before "/:id", so "export" isn't read as an expense id
+router.get("/export", protect, requirePermission(PERMISSIONS.EXPORT_DATA), strictLimiter, validate({ query: exportExpensesQuery }), exportExpenses);
 
 /**
  * @swagger

@@ -67,7 +67,8 @@ export const createExpense = (company, user, overrides = {}) =>
     category: "Travel",
     department: "Operations",
     description: "Test expense",
-    date: daysAgo(1),
+    // A minute ago: inside the current month, so monthly budget periods count it
+    date: new Date(Date.now() - 60 * 1000),
     companyId: company._id,
     userId: user._id,
     createdBy: `${user.firstName} ${user.lastName}`,

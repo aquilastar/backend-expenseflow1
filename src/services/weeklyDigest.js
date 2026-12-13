@@ -78,7 +78,8 @@ export const runWeeklyDigest = async ({ now = new Date(), companyId, sendDelayMs
   const summary = { week, companies: 0, attempted: 0, sent: 0, failed: 0, skipped: 0 };
 
   const companies = await Company.find(
-    companyId ? { _id: companyId, isActive: true } : { isActive: true },
+    // Soft-deleted companies get no digest
+    companyId ? { _id: companyId, isActive: true, deletedAt: null } : { isActive: true, deletedAt: null },
     { _id: 1 },
   ).lean();
 

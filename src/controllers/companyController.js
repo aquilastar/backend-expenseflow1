@@ -1,4 +1,5 @@
 // backend/src/controllers/companyController.js
+import mongoose from "mongoose";
 import Company from "../models/company.js";
 import User from "../models/user.js";
 import { auditLogger, logAction } from "../utils/auditLogger.js";
@@ -88,7 +89,7 @@ export const updateCompany = catchAsync(async (req, res, next) => {
 
   if (!req.user.canManageCompany(id)) return next(new AppError("You can only update your own company", 403));
 
-  const { name, industry, currency, description, logo, email, phone, website, address, taxId, registrationNumber, fiscalYearStart, settings, isActive } = req.validated.body;
+  const { name, industry, currency, description, logo, email, phone, website, address, taxId, registrationNumber, fiscalYearStart, settings } = req.validated.body;
 
   const company = await Company.findById(id);
   if (!company) return next(new AppError("Company not found", 404));
@@ -112,7 +113,6 @@ export const updateCompany = catchAsync(async (req, res, next) => {
     changes.fiscalYearStart = { from: company.fiscalYearStart, to: fiscalYearStart };
     company.fiscalYearStart = fiscalYearStart;
   }
-  if (isActive !== undefined && isActive !== company.isActive) { changes.isActive = { from: company.isActive, to: isActive }; company.isActive = isActive; }
   if (settings) {
     changes.settings = { from: company.settings, to: { ...company.settings, ...settings } };
     company.settings = { ...company.settings, ...settings };
@@ -127,8 +127,10 @@ export const updateCompany = catchAsync(async (req, res, next) => {
   res.json({ success: true, message: "Company updated successfully", company });
 });
 
-// DELETE /api/companies/:id            (cascading delete — see src/services/companyDeletion.js)
-// DELETE /api/companies/:id?dryRun=true (counts only, nothing is deleted)
+// DELETE /api/companies/:id             soft delete (sets deletedAt; restorable)
+// DELETE /api/companies/:id?force=true  permanent cascading delete (src/services/companyDeletion.js)
+// DELETE /api/companies/:id?dryRun=true counts of what a permanent delete would remove
+// Owner admin only.
 export const deleteCompany = catchAsync(async (req, res, next) => {
   const { id } = req.params;
   const dryRun = req.query.dryRun === "true";
@@ -139,11 +141,38 @@ export const deleteCompany = catchAsync(async (req, res, next) => {
   if (!company) return next(new AppError("Company not found", 404));
   if (!company.isAdmin(req.user._id)) return next(new AppError("Only the company owner can delete it", 403));
 
+  // Preview of a permanent delete
   if (dryRun) {
     const wouldDelete = await countCompanyData(company._id);
     return res.json({ success: true, dryRun: true, wouldDelete });
   }
 
+  // Default: SOFT delete — data is kept and the company can be restored
+  if (req.query.force !== "true") {
+    const deletedAt = new Date();
+    const result = await Company.updateOne(
+      { _id: company._id, deletedAt: null },
+      { $set: { deletedAt, deletedBy: req.user._id, isActive: false } },
+    );
+    if (result.modifiedCount === 0) return next(new AppError("Company is already deleted", 409));
+
+    await logAction({
+      action: "DELETE",
+      entity: "Company",
+      entityId: company._id,
+      userId: req.user._id,
+      companyId: company._id,
+      details: { name: company.name, soft: true },
+    });
+
+    return res.json({
+      success: true,
+      message: "Company deactivated. Restore it with POST /api/companies/:id/restore.",
+      company: { id: company._id, deletedAt },
+    });
+  }
+
+  // ?force=true: permanent cascading delete (owner only, explicit opt-in)
   const summary = await deleteCompanyCascade(company._id);
 
   // Written after the cascade; audit logs are kept as the record of what happened
@@ -211,4 +240,33 @@ export const runRecurringExpensesNow = catchAsync(async (req, res, next) => {
   const summary = await runRecurringExpenses({ companyId: id });
 
   res.json({ success: true, message: "Recurring expenses processed", summary });
+});
+
+// POST /api/companies/:id/restore  (owner admin; undoes a soft delete)
+export const restoreCompany = catchAsync(async (req, res, next) => {
+  const { id } = req.params;
+
+  if (!req.user.canManageCompany(id)) return next(new AppError("You can only restore your own company", 403));
+
+  const company = await Company.findById(id);
+  if (!company) return next(new AppError("Company not found", 404));
+  if (!company.isAdmin(req.user._id)) return next(new AppError("Only the company owner can restore it", 403));
+
+  const restored = await Company.findOneAndUpdate(
+    { _id: company._id, deletedAt: mongoose.trusted({ $ne: null }) },
+    { $set: { deletedAt: null, isActive: true, restoredAt: new Date(), restoredBy: req.user._id } },
+    { new: true },
+  );
+  if (!restored) return next(new AppError("Company is not deleted", 409));
+
+  await logAction({
+    action: "UPDATE",
+    entity: "Company",
+    entityId: company._id,
+    userId: req.user._id,
+    companyId: company._id,
+    details: { action: "restored" },
+  });
+
+  res.json({ success: true, message: "Company restored", company: restored });
 });

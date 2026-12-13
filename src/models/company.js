@@ -101,9 +101,34 @@ const companySchema = new mongoose.Schema(
       },
     },
 
+    // Kept in sync with deletedAt (false while soft-deleted); deletedAt is canonical
     isActive: {
       type: Boolean,
       default: true,
+    },
+
+    // Soft delete: null = active. While set, members get 403 on company data
+    // (auth middleware) and scheduled jobs skip the company. Restorable.
+    deletedAt: {
+      type: Date,
+      default: null,
+    },
+
+    deletedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
+    },
+
+    restoredAt: {
+      type: Date,
+      default: null,
+    },
+
+    restoredBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
     },
   },
   {
@@ -117,6 +142,8 @@ const companySchema = new mongoose.Schema(
 companySchema.index({ adminId: 1 });
 companySchema.index({ name: 1 });
 companySchema.index({ isActive: 1 });
+// Jobs list soft-deleted companies to skip them
+companySchema.index({ deletedAt: 1 });
 
 // Instance methods
 companySchema.methods.addManager = async function (managerId) {

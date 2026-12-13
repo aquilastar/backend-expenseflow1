@@ -11,6 +11,7 @@ import {
 import { sendExpenseApprovedEmail, sendExpenseRejectedEmail } from "../utils/emailService.js";
 import catchAsync from "../utils/catchAsync.js";
 import AppError from "../utils/AppError.js";
+import { exportFilter, streamExpensesCsv, MAX_EXPORT_ROWS } from "../services/expenseExport.js";
 
 // ─── Local Helpers ────────────────────────────────────────────────────────────
 
@@ -506,4 +507,38 @@ export const stopRecurrence = catchAsync(async (req, res, next) => {
   );
 
   res.json({ success: true, message: "Recurrence stopped", expense: updated });
+});
+
+// GET /api/expenses/export?format=csv&from=&to=&status=&category=
+// Streams a CSV of the caller's company's expenses (see src/services/expenseExport.js).
+export const exportExpenses = catchAsync(async (req, res, next) => {
+  const { format, from, to, status, category } = req.validated.query;
+
+  if (format === "pdf") {
+    return next(new AppError("PDF export is not available yet; use format=csv", 501));
+  }
+  if (!req.user.companyId) return next(new AppError("You must be assigned to a company", 400));
+
+  const filter = exportFilter({ companyId: req.user.companyId, from, to, status, category });
+
+  const total = await Expense.countDocuments(filter);
+  if (total > MAX_EXPORT_ROWS) {
+    return next(new AppError(`Too many expenses to export (${total}); narrow the date range (max ${MAX_EXPORT_ROWS} rows)`, 400));
+  }
+
+  const stamp = new Date().toISOString().replace(/[-:]/g, "").replace("T", "-").slice(0, 15);
+  res.status(200);
+  res.setHeader("Content-Type", "text/csv; charset=utf-8");
+  res.setHeader("Content-Disposition", `attachment; filename="expenses-${stamp}.csv"`);
+  res.setHeader("Cache-Control", "no-store");
+
+  const rows = await streamExpensesCsv(res, filter);
+
+  // Counts only — never the exported data
+  await auditLogger.expenseUpdated(
+    null,
+    req.user._id,
+    { action: "expenses_exported", format, rows, from, to },
+    req.user.companyId
+  );
 });

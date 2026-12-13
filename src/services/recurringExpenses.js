@@ -29,6 +29,7 @@
 // app instances can neither duplicate copies nor double-advance a series.
 import mongoose from "mongoose";
 import Expense from "../models/expense.js";
+import Company from "../models/company.js";
 import { occurrenceDate } from "../utils/recurrence.js";
 
 const COPIED_FIELDS = [
@@ -45,11 +46,12 @@ const COPIED_FIELDS = [
 ];
 
 /** Due active series (oldest first), optionally for one company. */
-const findDue = (now, companyId, limit) =>
+const findDue = (now, companyId, limit, deletedCompanyIds) =>
   Expense.find({
     isRecurring: true,
     nextRunAt: mongoose.trusted({ $lte: now }),
-    ...(companyId && { companyId }),
+    // Soft-deleted companies are skipped
+    companyId: companyId || mongoose.trusted({ $nin: deletedCompanyIds }),
   })
     .sort({ nextRunAt: 1 })
     .limit(limit);
@@ -114,9 +116,12 @@ export const runRecurringExpenses = async ({ now = new Date(), companyId, limit 
   const summary = { processed: 0, created: 0, skipped: 0, ended: 0, failed: 0 };
   const failedIds = new Set();
 
+  const deletedCompanyIds = await Company.find({ deletedAt: mongoose.trusted({ $ne: null }) }).distinct("_id");
+  if (companyId && deletedCompanyIds.some((id) => id.toString() === String(companyId))) return summary;
+
   // Repeat so a backlog (job down for a while) catches up within the limit
   while (summary.processed < limit) {
-    const due = (await findDue(now, companyId, limit - summary.processed)).filter(
+    const due = (await findDue(now, companyId, limit - summary.processed, deletedCompanyIds)).filter(
       (e) => !failedIds.has(e._id.toString()),
     );
     if (due.length === 0) break;

@@ -66,6 +66,9 @@ export const register = catchAsync(async (req, res, next) => {
     // Looked up by hash; raw tokens are never stored
     invitation = await Invitation.findActiveByToken(invitationToken);
 
+    // An invitation into a soft-deleted company can't be used
+    if (invitation && !(await Company.exists({ _id: invitation.companyId, deletedAt: null }))) invitation = null;
+
     if (!invitation) return next(new AppError("Invalid or expired invitation", 400));
 
     if (invitation.email.toLowerCase() !== email.toLowerCase()) {
